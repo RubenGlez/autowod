@@ -80,14 +80,14 @@ TUESDAY=18:00|Endurance
 1. Click the **Actions** tab in your forked repository
 2. If prompted, click **I understand my workflows, go ahead and enable them**
 
-That's it! By default, the tool will now run automatically every evening at 22:30 Spain time (summer and winter alike — you don't have to touch anything when the clocks change).
+That's it! By default, the tool now books automatically every evening at 22:30 Spain time, on the second (summer and winter alike — you don't have to touch anything when the clocks change).
 
 ---
 
 ## Checking if it worked
 
 1. Click the **Actions** tab in your repository
-2. Click the latest **AutoWOD** run
+2. Click the latest **AutoWOD** run that has a *Book Workout Session* job (most runs only check the clock and stop; see *Changing the time bookings are sent*)
 3. You'll see a summary card showing exactly what happened for each day — no need to read through logs
 
 A green checkmark means the run completed. Check the summary card to see which sessions were booked.
@@ -100,13 +100,20 @@ Go to **Settings → Secrets and variables → Actions → Variables tab**, clic
 
 ### Changing the time bookings are sent
 
-Set the `BOOKING_TIME` variable to any `HH:MM` in Spain time — `22:30` if you leave it unset. Daylight saving is handled for you.
+Set the `BOOKING_TIME` variable to the time your gym opens bookings, as `HH:MM` in Spain time — `22:30` if you leave it unset. Daylight saving is handled for you.
 
-The workflow wakes up many hours early on purpose. GitHub's scheduler is a queue, not an alarm clock: a `cron` entry can start 6–7 hours after the time you asked for (and that delay keeps growing), and sometimes doesn't fire at all. So AutoWOD starts in the morning and waits until `BOOKING_TIME` to book on the dot.
+GitHub's scheduler is a queue, not an alarm clock: a scheduled run can start many hours after the time it was set for (15 hours or more in December 2026, and growing), and sometimes doesn't start at all. So AutoWOD doesn't rely on one alarm. The workflow wakes up **every two hours**, and each run first checks the clock:
 
-A single GitHub Actions job can't run longer than 6 hours, so the wait is a relay: a run that starts too early sleeps for up to 5 hours, then starts a fresh run of the same workflow ("Relay to a fresh run" in the log), which carries on waiting. Those hand-overs start within seconds — only scheduled runs sit in GitHub's queue. Expect two or three *Daily Reservation* runs per day in the Actions tab, each "in progress" for hours; that's the wait, not a hang. The last one installs everything and books. No extra setup is needed: the workflow uses its own built-in token.
+- If `BOOKING_TIME` is more than 5 hours away (or passed more than 10 minutes ago), the run stops after a few seconds. You'll see these short runs in the Actions tab, with only the *Decide whether to book now* job; that's normal.
+- The run that lands within 5 hours before `BOOKING_TIME` waits. Five minutes before the time, it logs in and gets past WODBuster's Cloudflare check. Then it waits for the second the day opens, using WODBuster's own countdown, and books straight away, starting with the day that just opened. Whatever GitHub's delay, a run every two hours lands in that 5-hour window, as long as GitHub does start the runs: if GitHub skips or drops one of them, another one still lands in the window, but if it skips two in a row, that evening's booking can be missed.
 
-The `cron` lines in `.github/workflows/daily-reservation.yml` (in UTC) fire at 09:27 and 12:27 — off the hour on purpose, since GitHub's queue is busiest at :00. That covers any `BOOKING_TIME` from early afternoon to midnight; if you book much earlier in the day, move them earlier too. The run summary warns you when a run started too late to hit the window.
+Only one booking run waits at a time. If a second one lands in the same window, it waits its turn and then finds your sessions already booked (or tries again if the first one failed).
+
+Nothing to set up: no tokens, no extra accounts.
+
+### Keeping the schedule switched on
+
+GitHub switches off scheduled workflows in public repositories after 60 days without any activity, and a fork that just runs AutoWOD has none. To prevent that, every run re-enables its own workflow through GitHub's API (the *Keep the schedule alive* step), which counts as activity. You don't need to do anything. If your schedule was switched off before you updated, go to **Actions → Daily Reservation** and click **Enable workflow** once.
 
 ---
 
@@ -132,7 +139,7 @@ Some gyms release the full week's schedule at once (e.g. every Sunday). In that 
 | `BOOKING_WEEKDAY` | `sunday` |
 | `AVAILABLE_DAYS` | `7` |
 
-The workflow still wakes up every day because GitHub Actions schedules cannot be changed by repository variables, but AutoWOD will skip immediately on the other days — before waiting for the booking window, installing dependencies or launching the browser.
+The workflow still wakes up every day because GitHub Actions schedules cannot be changed by repository variables, but AutoWOD stops after a few seconds on the other days, before installing anything or opening the browser.
 
 You can also trigger the tool manually whenever you need:
 
@@ -141,7 +148,7 @@ You can also trigger the tool manually whenever you need:
 3. In the *Days to book ahead* field, enter the number of days you want to cover (e.g. `7`)
 4. Click **Run workflow**
 
-Manual runs always run immediately (leave *Wait for BOOKING_TIME* unticked; the relay uses it) — they don't wait for `BOOKING_TIME`, and they don't queue behind a scheduled run that is still waiting for its window, even when `BOOKING_FREQUENCY=weekly`.
+Manual runs book right away, even when `BOOKING_FREQUENCY=weekly`, and they never queue behind a scheduled run that is waiting for its window. Tick *Wait for BOOKING_TIME* only if you want a manual run to behave like the scheduled one: log in shortly before `BOOKING_TIME` and book on the second. That only works when `BOOKING_TIME` is less than 5 hours away.
 
 ---
 

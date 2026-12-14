@@ -30,6 +30,12 @@ jobs:
       - name: 📚 Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # The workflow's gate job runs src/gate.ts on plain Node, before any install.
+      - name: 🗓️ Gate runs on plain Node
+        env:
+          EVENT_NAME: schedule
+        run: node --no-warnings src/gate.ts
+
       - name: 🔍 Typecheck
         run: pnpm typecheck
 

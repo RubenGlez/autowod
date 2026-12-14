@@ -8,6 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- Bookings go out on the second the day opens. The run logs in and gets past Cloudflare 5 minutes before `BOOKING_TIME`, syncs with WODBuster's own countdown, and books the moment the classes appear, starting with the day that just opened (it used to start Chrome and log in only at `BOOKING_TIME`, so the booking went out about 30 seconds late). Days already booked in an earlier run are skipped.
+- No more relay of runs sleeping 5 hours each. The workflow wakes every two hours, and only the run that lands within 5 hours before `BOOKING_TIME` (or 10 minutes after) carries on; the rest stop in seconds. This also fixes runs that GitHub started between midnight and 04:30 booking at the wrong time.
+- The login page no longer waits for every script on it to finish loading.
+
+### Added
+- The schedule keeps itself switched on: each run re-enables the workflow through GitHub's API, so GitHub's 60-day inactivity rule doesn't switch it off in your fork.
+- Manual runs have an optional *booking time* field, used together with *Wait for BOOKING_TIME* (mainly for testing).
 - AutoWOD drives the Google Chrome that GitHub's Ubuntu machines already have, through `puppeteer-core`, instead of downloading Puppeteer's own Chrome (and a headless shell nobody used) on every run. It downloads Chrome stable only if none is installed. The *Install Chrome for Puppeteer* step is gone.
 
 ### Removed
