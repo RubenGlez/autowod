@@ -1,5 +1,6 @@
 import { Page } from 'puppeteer';
 import { baseUrl } from '../config';
+import { describePage } from './diagnostics';
 
 const EMAIL_INPUT = '#body_body_CtlLogin_IoEmail';
 const PASSWORD_INPUT = '#body_body_CtlLogin_IoPassword';
@@ -60,48 +61,6 @@ async function stillOnLogin(page: Page): Promise<boolean> {
   if (isLoginPage(page.url())) return true;
   const form = await page.$(EMAIL_INPUT).catch(() => null);
   return !!form && (await form.isVisible().catch(() => false));
-}
-
-// What the login page is showing, for the run log. Visible text and control
-// names only — never the page's HTML: this repo, and so its run logs, are public.
-async function describeLoginPage(page: Page, email: string): Promise<string> {
-  const info = await page
-    .evaluate((panel: string) => {
-      const root = document.querySelector('form') ?? document.body;
-      const text = root.innerText.replace(/\s+/g, ' ').trim();
-      const controls = Array.from(
-        root.querySelectorAll('a, button, label, input[type=submit]')
-      )
-        .filter(el => !!(el as HTMLElement).offsetParent)
-        .slice(0, 15)
-        .map(el => {
-          const label = (
-            (el as HTMLElement).innerText ||
-            (el as HTMLInputElement).value ||
-            ''
-          ).trim();
-          const id = el.id ? `#${el.id}` : '';
-          const cls = el.className
-            ? `.${String(el.className).trim().split(/\s+/).join('.')}`
-            : '';
-          return `${el.tagName.toLowerCase()}${id}${cls} "${label.slice(0, 40)}"`;
-        });
-      return {
-        title: document.title,
-        panel: !!document.querySelector(panel),
-        text: text.slice(0, 400),
-        controls,
-      };
-    }, DEVICE_PANEL)
-    .catch(() => null);
-  if (!info) return 'page could not be inspected';
-  const mask = (v: string) => (email ? v.split(email).join('<email>') : v);
-  return [
-    `title: "${info.title}"`,
-    `device panel: ${info.panel ? 'present' : 'absent'}`,
-    `text: ${mask(info.text)}`,
-    `controls: ${info.controls.map(mask).join(' | ') || 'none'}`,
-  ].join('\n   ');
 }
 
 // Answers the device question, if WODBuster asks it. Since WODBuster moved
@@ -171,7 +130,7 @@ export async function login(
 
     const where = new URL(page.url());
     console.log(
-      `⚠️ Login attempt ${attempt}/${LOGIN_ATTEMPTS} didn't go through (at ${where.host}${where.pathname}):\n   ${await describeLoginPage(page, email)}`
+      `⚠️ Login attempt ${attempt}/${LOGIN_ATTEMPTS} didn't go through (at ${where.host}${where.pathname}):\n   ${await describePage(page, email, { 'device panel': DEVICE_PANEL })}`
     );
   }
 

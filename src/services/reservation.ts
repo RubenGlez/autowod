@@ -6,7 +6,8 @@ import {
   ReservationResult,
   WeekDay,
 } from '../types';
-import { availableDays } from '../config';
+import { availableDays, email } from '../config';
+import { describePage } from './diagnostics';
 import { gymToday } from './date';
 
 export function parsePreferenceValue(value: string | null): {
@@ -25,22 +26,36 @@ export async function goToReservations(page: Page): Promise<void> {
   const currentDomain = new URL(currentUrl).origin;
 
   await page.goto(`${currentDomain}/athlete/reservas.aspx?t=${todayInSeconds}`);
-  await waitForSlots(page);
+  if (!(await waitForSlots(page))) {
+    await logPage(page, 'The reservations page showed no classes');
+  }
+}
+
+// Logs what the page shows when it isn't what we expected, so a run log tells
+// "not logged in" or "a different page" apart from "no classes that day".
+async function logPage(page: Page, why: string): Promise<void> {
+  console.log(
+    `🩺 ${why}. The page shows:\n   ${await describePage(page, email, {
+      'class slots': '[data-magellan-destination]',
+      'next-day link (a.next)': 'a.next',
+    })}`
+  );
 }
 
 // WODBuster renders a day's classes from script after the page loads, so the
 // slots aren't there yet when goto() returns — reading straight away reported
 // "no slot" for the first day. Wait for the slots, or for the countdown a day
 // shows until its booking window opens, or give up after `ms`.
-async function waitForSlots(page: Page, ms = 15000): Promise<void> {
-  await page
+async function waitForSlots(page: Page, ms = 15000): Promise<boolean> {
+  return page
     .waitForFunction(
       () =>
         !!document.querySelector('[data-magellan-destination]') ||
         document.body.innerText.includes('Disponible en'),
       { timeout: ms, polling: 250 }
     )
-    .catch(() => {});
+    .then(() => true)
+    .catch(() => false);
 }
 
 export async function getReservationState(
@@ -57,7 +72,12 @@ export function getReservationKey(time: string): string {
 }
 
 export async function goToNextDay(page: Page): Promise<void> {
-  await page.waitForSelector('a.next');
+  try {
+    await page.waitForSelector('a.next');
+  } catch (error) {
+    await logPage(page, 'No next-day link (a.next) on the reservations page');
+    throw error;
+  }
   await page.click('a.next');
   await page.waitForNetworkIdle({ timeout: 5000 }).catch(() => {});
   await waitForSlots(page);
