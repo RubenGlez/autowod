@@ -14,7 +14,7 @@
     "checkJs": false,                                    /* Disable error reporting in JavaScript files. */
 
     /* Emit */
-    "outDir": "./dist",                                  /* Specify an output folder for all emitted files. */
+    "noEmit": true,                                      /* Type-check only: tsx runs the sources directly, nothing is compiled. */
 
     /* Interop Constraints */
     "esModuleInterop": true,                             /* Emit additional JavaScript to ease support for importing CommonJS modules. This enables 'allowSyntheticDefaultImports' for type compatibility. */
