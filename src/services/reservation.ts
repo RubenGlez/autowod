@@ -9,6 +9,7 @@ import {
 import { availableDays, email } from '../config';
 import { describePage } from './diagnostics';
 import { gymToday } from './date';
+import { waitForChallengeToClear } from './cloudflare';
 
 export function parsePreferenceValue(value: string | null): {
   time: string | null;
@@ -19,16 +20,20 @@ export function parsePreferenceValue(value: string | null): {
   return { time: time.trim() || null, className: className?.trim() || null };
 }
 
-export async function goToReservations(page: Page): Promise<void> {
+// Opens the reservations page and lets a Cloudflare check on it clear.
+// Returns false if the check never went away.
+export async function goToReservations(page: Page): Promise<boolean> {
   const todayInSeconds = Math.floor(gymToday().getTime() / 1000);
 
   const currentUrl = page.url();
   const currentDomain = new URL(currentUrl).origin;
 
   await page.goto(`${currentDomain}/athlete/reservas.aspx?t=${todayInSeconds}`);
+  const cleared = await waitForChallengeToClear(page);
   if (!(await waitForSlots(page))) {
     await logPage(page, 'The reservations page showed no classes');
   }
+  return cleared;
 }
 
 // Logs what the page shows when it isn't what we expected, so a run log tells
@@ -300,26 +305,18 @@ function writeJobSummary(
   appendFileSync(summaryFile, lines.join('\n'));
 }
 
-export async function processReservations(
-  page: Page,
-  preferences: ReservationPreferences
-): Promise<Array<{ weekDay: string; result: ReservationResult }>> {
-  const dayResults: Array<{ weekDay: string; result: ReservationResult }> = [];
+// Counts the results, logs the one-line summary and writes the job summary.
+export function reportResults(
+  dayResults: Array<{ weekDay: string; result: ReservationResult }>
+): void {
   let booked = 0;
   let waitlisted = 0;
   let alreadyBooked = 0;
   let other = 0;
   let skipped = 0;
 
-  for (let i = 0; i < availableDays; i++) {
-    const weekDay = await getWeekDayFromUrl(page);
-    const preference = preferences[weekDay as WeekDay];
-
-    const result = await makeReservation(page, preference);
-    dayResults.push({ weekDay, result });
-    console.log(result.message);
-
-    if (!preference) {
+  for (const { result } of dayResults) {
+    if (!result.time) {
       skipped++;
     } else if (result.state === 'Entrenar' && result.success) {
       booked++;
@@ -333,6 +330,34 @@ export async function processReservations(
     } else {
       other++;
     }
+  }
+
+  console.log(
+    `📊 Summary -> booked: ${booked}, waitlist: ${waitlisted}, already booked: ${alreadyBooked}, skipped (no time): ${skipped}, other: ${other}`
+  );
+
+  writeJobSummary(dayResults, {
+    booked,
+    waitlisted,
+    alreadyBooked,
+    skipped,
+    other,
+  });
+}
+
+export async function processReservations(
+  page: Page,
+  preferences: ReservationPreferences
+): Promise<Array<{ weekDay: string; result: ReservationResult }>> {
+  const dayResults: Array<{ weekDay: string; result: ReservationResult }> = [];
+
+  for (let i = 0; i < availableDays; i++) {
+    const weekDay = await getWeekDayFromUrl(page);
+    const preference = preferences[weekDay as WeekDay];
+
+    const result = await makeReservation(page, preference);
+    dayResults.push({ weekDay, result });
+    console.log(result.message);
 
     if (i === availableDays - 1) break;
 
@@ -349,10 +374,5 @@ export async function processReservations(
     }
   }
 
-  console.log(
-    `📊 Summary -> booked: ${booked}, waitlist: ${waitlisted}, already booked: ${alreadyBooked}, skipped (no time): ${skipped}, other: ${other}`
-  );
-
-  writeJobSummary(dayResults, { booked, waitlisted, alreadyBooked, skipped, other });
   return dayResults;
 }
