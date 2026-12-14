@@ -1,4 +1,4 @@
-import { launch, Page } from 'puppeteer';
+import { launch, Page } from 'puppeteer-core';
 import { login } from './services/auth';
 import {
   goToReservations,
@@ -7,8 +7,8 @@ import {
 } from './services/reservation';
 import { bookViaApi } from './services/api';
 import { ChallengeError } from './services/cloudflare';
-import { solveCaptchaFlow } from './services/captcha';
 import { startVirtualDisplay } from './services/display';
+import { resolveChrome } from './services/browser';
 import {
   allDatesCovered,
   getUpcomingBookableDates,
@@ -98,7 +98,7 @@ async function main() {
   const upcomingDates = getUpcomingBookableDates();
   if (allDatesCovered(state, upcomingDates)) {
     console.log(
-      `✅ All upcoming sessions already handled (${upcomingDates.join(', ')}) — skipping run, no CAPTCHA needed.`
+      `✅ All upcoming sessions already handled (${upcomingDates.join(', ')}) — skipping run.`
     );
     return;
   }
@@ -109,7 +109,10 @@ async function main() {
   // with a real window instead of in headless mode.
   const stopDisplay = isCI ? await startVirtualDisplay() : null;
   const withWindow = !isCI || !!process.env.DISPLAY;
+  const chrome = await resolveChrome();
+  console.log('🌐 Using Chrome at ' + chrome.executablePath + ' (' + chrome.source + ')');
   const browser = await launch({
+    executablePath: chrome.executablePath,
     headless: !withWindow,
     slowMo: isCI ? 0 : 50,
     defaultViewport: null,
@@ -143,13 +146,8 @@ async function main() {
 
     const loginUrl = `${baseUrl}/account/login.aspx`;
 
-    if (isCI) {
-      console.log('Starting captcha flow...');
-      await solveCaptchaFlow(page, loginUrl);
-    } else {
-      console.log('Skipping captcha flow (local dev)...');
-      await page.goto(loginUrl);
-    }
+    console.log('Opening the login page...');
+    await page.goto(loginUrl);
 
     console.log('Logging in...');
     await login(page, email, password);

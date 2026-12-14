@@ -1,4 +1,4 @@
-import { Page } from 'puppeteer';
+import { Page } from 'puppeteer-core';
 import { baseUrl } from '../config';
 import { describePage } from './diagnostics';
 

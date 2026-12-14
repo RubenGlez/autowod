@@ -1,5 +1,5 @@
 import { appendFileSync } from 'fs';
-import { Page, ElementHandle } from 'puppeteer';
+import { Page, ElementHandle } from 'puppeteer-core';
 import {
   ButtonText,
   ReservationPreferences,

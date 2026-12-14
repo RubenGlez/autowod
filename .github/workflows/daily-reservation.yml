@@ -51,6 +51,10 @@ jobs:
     # GitHub-hosted jobs stop at 6h anyway. A run waits at most 5h in-job
     # (MAX_IN_JOB_WAIT_SECONDS below); longer waits are relayed.
     timeout-minutes: 360
+    env:
+      # GitHub's Ubuntu runners already have Google Chrome; AutoWOD uses it
+      # (src/services/browser.ts) and only downloads one if it's missing.
+      PUPPETEER_SKIP_DOWNLOAD: 'true'
 
     steps:
       - name: 📥 Get latest code
@@ -212,10 +216,6 @@ jobs:
         if: steps.schedule-gate.outputs.should_run == 'true'
         run: pnpm install --frozen-lockfile
 
-      - name: 🌐 Install Chrome for Puppeteer
-        if: steps.schedule-gate.outputs.should_run == 'true'
-        run: pnpm exec puppeteer browsers install chrome
-
       - name: 📋 Restore booking state
         if: steps.schedule-gate.outputs.should_run == 'true'
         id: booking-state-restore
@@ -251,7 +251,6 @@ jobs:
           # Secrets (sensitive — set in Settings → Secrets and variables → Actions → Secrets tab)
           EMAIL: ${{ secrets.EMAIL }}
           PASSWORD: ${{ secrets.PASSWORD }}
-          TWO_CAPTCHA_API_KEY: ${{ secrets.TWO_CAPTCHA_API_KEY }}
 
           # Variables (set in Settings → Secrets and variables → Actions → Variables tab)
           MONDAY: ${{ vars.MONDAY }}
