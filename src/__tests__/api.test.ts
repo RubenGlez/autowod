@@ -1,0 +1,89 @@
+import { describe, expect, it } from 'vitest';
+import {
+  normalizeTime,
+  parseDay,
+  pickClass,
+  stateToButton,
+} from '../services/api';
+
+const day = {
+  Data: [
+    {
+      Hora: '19:30:00',
+      Valores: [
+        {
+          TipoEstado: 'Inscribible',
+          Valor: {
+            Id: 11,
+            Nombre: 'CrossFit',
+            HoraComienzo: '19:30:00',
+            Plazas: 12,
+            AtletasEntrenando: [{}, {}],
+          },
+        },
+        {
+          TipoEstado: 'Avisable',
+          Valor: {
+            Id: 12,
+            Nombre: 'Endurance',
+            HoraComienzo: '19:30:00',
+            Plazas: 8,
+            AtletasEntrenando: [],
+          },
+        },
+      ],
+    },
+    {
+      Hora: '09:00:00',
+      Valores: {
+        a: { TipoEstado: 'Borrable', Valor: { Id: 13, Nombre: 'Wod' } },
+      },
+    },
+  ],
+};
+
+describe('booking API helpers', () => {
+  it('normalizes times', () => {
+    expect(normalizeTime('9:00')).toBe('09:00');
+    expect(normalizeTime('19:30:00')).toBe('19:30');
+    expect(normalizeTime(undefined)).toBe('');
+  });
+
+  it('parses a LoadClass day (array or object Valores)', () => {
+    const classes = parseDay(day);
+    expect(classes).toHaveLength(3);
+    expect(classes[0]).toMatchObject({
+      id: 11,
+      name: 'CrossFit',
+      start: '19:30',
+      rawState: 'Inscribible',
+      capacity: 12,
+      booked: 2,
+    });
+    expect(classes[2]).toMatchObject({
+      id: 13,
+      start: '09:00',
+      rawState: 'Borrable',
+    });
+    expect(parseDay({ Data: null })).toEqual([]);
+  });
+
+  it('picks the class by time and optional name', () => {
+    const classes = parseDay(day);
+    expect(pickClass(classes, '19:30', null).match?.id).toBe(11);
+    expect(pickClass(classes, '19:30', 'endurance').match?.id).toBe(12);
+    const fallback = pickClass(classes, '19:30', 'Yoga');
+    expect(fallback.match?.id).toBe(11);
+    expect(fallback.note).toContain('Yoga');
+    expect(pickClass(classes, '9:00', null).match?.id).toBe(13);
+    expect(pickClass(classes, '20:00', null).match).toBeNull();
+  });
+
+  it('maps WODBuster states onto the button texts', () => {
+    expect(stateToButton('Inscribible')).toBe('Entrenar');
+    expect(stateToButton('Avisable')).toBe('Avisar');
+    expect(stateToButton('Borrable')).toBe('Borrar');
+    expect(stateToButton('Cambiable')).toBe('Cambiar');
+    expect(stateToButton('NoTarifa')).toBeNull();
+  });
+});
