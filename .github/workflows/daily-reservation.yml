@@ -9,7 +9,8 @@ on:
     # GitHub's busy :00) and only the run that lands within 5h before
     # BOOKING_TIME (or up to 10 min after it) carries on; the others stop in
     # seconds. That run logs in 5 minutes early and books on the second the day
-    # opens. Whatever the delay, a run every 2h always lands in a 5h window.
+    # opens. A run every 2h lands in that 5h window even if GitHub skips one
+    # run; two skipped runs in a row can miss that evening's booking.
     - cron: '23 1-23/2 * * *'
 
   # Run it manually from the Actions tab whenever you need to.
