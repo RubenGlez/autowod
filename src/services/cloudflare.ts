@@ -1,4 +1,4 @@
-import { Page } from 'puppeteer';
+import { Page } from 'puppeteer-core';
 
 // Since late November 2026 WODBuster sits behind a Cloudflare challenge
 // ("Un momento… Verificación de seguridad en curso") on its /athlete pages.

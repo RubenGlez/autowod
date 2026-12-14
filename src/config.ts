@@ -4,7 +4,6 @@ export const baseUrl = 'https://wodbuster.com';
 
 export const email = process.env.EMAIL ?? '';
 export const password = process.env.PASSWORD ?? '';
-export const twoCaptchaApiKey = process.env.TWO_CAPTCHA_API_KEY ?? '';
 export const isCI = process.env.CI === 'true';
 
 export const reservationsPreferences: ReservationPreferences = {

@@ -1,4 +1,4 @@
-import { Page } from 'puppeteer';
+import { Page } from 'puppeteer-core';
 
 // What a page is showing, for the run log: address, title, visible text and
 // control names only — never the page's HTML. This repo, and so its run logs,

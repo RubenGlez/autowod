@@ -160,15 +160,11 @@ Manual runs always run immediately (leave *Wait for BOOKING_TIME* unticked; the 
 
 **"Could not find Chrome" error**
 - Make sure your fork is up to date with the latest version of this repository
-- Do not remove or modify the *Install Chrome for Puppeteer* step in the workflow file
+- AutoWOD uses the Google Chrome that GitHub's Ubuntu machines come with, and downloads one only if it is missing. Don't change `runs-on: ubuntu-latest` in the workflow file
 
 **Wrong class booked when multiple classes share a time**
 - Add the class name to your variable: `MONDAY=18:00|CrossFit`
 - The name match is not case-sensitive
-
-**WODBuster starts showing a CAPTCHA again**
-- WODBuster does not currently show a CAPTCHA on login, so AutoWOD needs no CAPTCHA service or API key
-- AutoWOD keeps its 2Captcha fallback in case the check returns. If that happens, create a 2Captcha account, add credit, and save its API key as the `TWO_CAPTCHA_API_KEY` repository secret
 
 ---
 

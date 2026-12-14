@@ -5,6 +5,14 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+- AutoWOD drives the Google Chrome that GitHub's Ubuntu machines already have, through `puppeteer-core`, instead of downloading Puppeteer's own Chrome (and a headless shell nobody used) on every run. It downloads Chrome stable only if none is installed. The *Install Chrome for Puppeteer* step is gone.
+
+### Removed
+- 2Captcha support: the `TWO_CAPTCHA_API_KEY` secret, the `@2captcha/captcha-solver` package and the login-page captcha interceptor. WODBuster dropped its login captcha in June 2026, and the interceptor would only have got in the way of Cloudflare's own check. If you set `TWO_CAPTCHA_API_KEY`, you can delete it.
+
 ## [2.2.0] - 2026-12-14
 
 ### Fixed
