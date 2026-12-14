@@ -1,3 +1,6 @@
+> [!WARNING]
+> **AutoWOD is not working right now.** Since late November 2026, WODBuster puts its site behind a Cloudflare security check that blocks requests from GitHub's servers. The daily run can still log in, but the check blocks your gym's reservations page, so nothing gets booked. We're looking into a possible solution. Until then, the scheduled runs will fail. Pull requests are very welcome.
+
 # AutoWOD
 
 [![Daily Reservation](https://github.com/RubenGlez/autowod/actions/workflows/daily-reservation.yml/badge.svg)](https://github.com/RubenGlez/autowod/actions/workflows/daily-reservation.yml)
