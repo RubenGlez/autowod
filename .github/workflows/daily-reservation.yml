@@ -205,28 +205,12 @@ jobs:
         uses: actions/setup-node@v6
         with:
           node-version: 24
-
-      - name: 💾 Cache pnpm store
-        if: steps.schedule-gate.outputs.should_run == 'true'
-        uses: actions/cache@v5
-        with:
-          path: ~/.pnpm-store
-          key: pnpm-store-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
-          restore-keys: |
-            pnpm-store-${{ runner.os }}-
+          # Caches pnpm's store (wherever pnpm 11 keeps it), keyed on pnpm-lock.yaml.
+          cache: pnpm
 
       - name: 📚 Install dependencies
         if: steps.schedule-gate.outputs.should_run == 'true'
         run: pnpm install --frozen-lockfile
-
-      - name: 💾 Cache Puppeteer browser
-        if: steps.schedule-gate.outputs.should_run == 'true'
-        uses: actions/cache@v5
-        with:
-          path: ~/.cache/puppeteer
-          key: puppeteer-cache-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
-          restore-keys: |
-            puppeteer-cache-${{ runner.os }}-
 
       - name: 🌐 Install Chrome for Puppeteer
         if: steps.schedule-gate.outputs.should_run == 'true'

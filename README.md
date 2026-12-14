@@ -20,7 +20,9 @@ Automatically books your workout sessions on [WODBuster](https://wodbuster.com/)
 
 ### 1. Fork this repository
 
-Click the **Fork** button at the top right of this page. This creates your own private copy of the tool under your GitHub account.
+Click the **Fork** button at the top right of this page. This creates your own copy of the tool under your GitHub account.
+
+> **Your fork is public.** GitHub doesn't allow private forks of a public repository, so anyone can see your copy and its **Actions** run logs (which days and class times were booked). Your `EMAIL›, `PASSWORD› and any other secrets are never shown: GitHub masks them in every log, and AutoWOD masks your email on the pages it describes.
 
 ### 2. Add your secrets
 
@@ -144,6 +146,10 @@ Manual runs always run immediately (leave *Wait for BOOKING_TIME* unticked; the 
 ---
 
 ## Troubleshooting
+
+**WODBuster shows a Cloudflare "Un momento… Verificación de seguridad en curso" check**
+- That's expected: since November 2026 WODBuster's booking pages sit behind Cloudflare. AutoWOD runs a normal Chrome (with a virtual screen on GitHub's machines), waits for the check to clear, ticks the "verify you are human" box if one appears, and then books through WODBuster's own booking requests. You don't need to do anything
+- If a run log says `Cloudflare security check did not clear›, sync your fork (see *Updating to the latest version*) and open an issue if it keeps happening
 
 **The run shows a red ✗**
 - Open the run and check the summary card or the step logs for the error message
