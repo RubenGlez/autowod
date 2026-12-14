@@ -9,12 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - Bookings work again. Since 27 November 2026 WODBuster's booking pages sit behind a Cloudflare check ("Un momento… Verificación de seguridad en curso"), and every run failed with no classes found. AutoWOD now runs an ordinary Chrome instead of one disguised as Chrome 91 on Windows: no faked User-Agent, no automation flag, and a real (virtual) window on GitHub's machines instead of headless mode. It waits for the check to clear and ticks the "verify you are human" box when one appears (#44).
-- The 2Captcha helper no longer loads when no `TWO_CAPTCHA_API_KEY› is set. It took over Cloudflare's own check, which then could never clear (#44).
-- `pnpm audit› passes again: `ws› (pulled in by Puppeteer) is pinned to a patched release (#44).
+- The 2Captcha helper no longer loads when no `TWO_CAPTCHA_API_KEY` is set. It took over Cloudflare's own check, which then could never clear (#44).
+- `pnpm audit` passes again: `ws` (pulled in by Puppeteer) is pinned to a patched release (#44).
 
 ### Changed
-- Bookings go through the same requests WODBuster's reservations page uses (`LoadClass.ashx›, `Calendario_Inscribir.ashx›, `Calendario_Avisar.ashx›) from the logged-in browser, instead of finding and clicking buttons. The old click-the-buttons flow stays as a fallback. Secrets and variables are unchanged: just sync your fork (#44).
-- The workflows no longer restore a pnpm cache that was never saved (the path didn't match pnpm 11's store), or a Puppeteer cache that only re-copied the Chrome `pnpm install› had just downloaded. pnpm's real store is cached now.
+- Bookings go through the same requests WODBuster's reservations page uses (`LoadClass.ashx`, `Calendario_Inscribir.ashx`, `Calendario_Avisar.ashx`) from the logged-in browser, instead of finding and clicking buttons. The old click-the-buttons flow stays as a fallback. Secrets and variables are unchanged: just sync your fork (#44).
+- The workflows no longer restore a pnpm cache that was never saved (the path didn't match pnpm 11's store), or a Puppeteer cache that only re-copied the Chrome `pnpm install` had just downloaded. pnpm's real store is cached now.
 
 ### Docs
 - The README no longer calls your fork a private copy: forks of a public repository are public, and so are their Actions logs (secrets stay masked). It also explains the Cloudflare check.
