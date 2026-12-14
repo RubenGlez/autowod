@@ -13,7 +13,10 @@ export const SYNC_TOLERANCE_MS = 15 * 60 * 1000;
 // Start asking whether the day is open this long before the expected second
 // (the countdown comes in whole seconds), and keep asking this often…
 export const POLL_LEAD_MS = 1500;
-export const POLL_EVERY_MS = 250;
+// 750 ms keeps the checks close to the opening second (at most ~0.75 s
+// late) without hammering WODBuster: ~85 calls in 60 s instead of ~240 at
+// 250 ms, which could make Cloudflare challenge us right before booking.
+export const POLL_EVERY_MS = 750;
 // …for at most this long after it.
 export const POLL_FOR_MS = 60 * 1000;
 

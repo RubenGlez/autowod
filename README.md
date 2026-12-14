@@ -105,7 +105,7 @@ Set the `BOOKING_TIME` variable to the time your gym opens bookings, as `HH:MM` 
 GitHub's scheduler is a queue, not an alarm clock: a scheduled run can start many hours after the time it was set for (15 hours or more in December 2026, and growing), and sometimes doesn't start at all. So AutoWOD doesn't rely on one alarm. The workflow wakes up **every two hours**, and each run first checks the clock:
 
 - If `BOOKING_TIME` is more than 5 hours away (or passed more than 10 minutes ago), the run stops after a few seconds. You'll see these short runs in the Actions tab, with only the *Decide whether to book now* job; that's normal.
-- The run that lands within 5 hours before `BOOKING_TIME` waits. Five minutes before the time, it logs in and gets past WODBuster's Cloudflare check. Then it waits for the second the day opens, using WODBuster's own countdown, and books straight away, starting with the day that just opened. Whatever GitHub's delay, a run every two hours always lands in that 5-hour window.
+- The run that lands within 5 hours before `BOOKING_TIME` waits. Five minutes before the time, it logs in and gets past WODBuster's Cloudflare check. Then it waits for the second the day opens, using WODBuster's own countdown, and books straight away, starting with the day that just opened. Whatever GitHub's delay, a run every two hours lands in that 5-hour window, as long as GitHub does start the runs: if GitHub skips or drops one of them, another one still lands in the window, but if it skips two in a row, that evening's booking can be missed.
 
 Only one booking run waits at a time. If a second one lands in the same window, it waits its turn and then finds your sessions already booked (or tries again if the first one failed).
 

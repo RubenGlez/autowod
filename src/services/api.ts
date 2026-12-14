@@ -189,6 +189,10 @@ async function pageGet(page: Page, path: string): Promise<FetchResult> {
   }, path);
 }
 
+// Part of the ApiError message when the handler answered something other
+// than JSON (an error page, a block page Cloudflare didn't label…).
+const NOT_JSON = 'did not answer JSON';
+
 // Calls a handler and returns its JSON, or throws ChallengeError when
 // Cloudflare answered instead of WODBuster.
 async function callHandler<T>(
@@ -237,7 +241,9 @@ async function callHandler<T>(
     const title = /<title>([^<]*)<\/title>/i.exec(res.body)?.[1]?.trim();
     throw new ApiError(
       name +
-        ' did not answer JSON (' +
+        ' ' +
+        NOT_JSON +
+        ' (' +
         (res.contentType || 'no content type') +
         (title ? ', page title "' + title + '"' : '') +
         ')'
@@ -463,7 +469,10 @@ export interface Opening {
 // Waits, logged in, for the next configured day to open, and returns the
 // moment it does. Syncs with WODBuster's own countdown when it agrees with
 // BOOKING_TIME, refreshes it (and the session) every minute, and from just
-// before the second asks every 250 ms until the classes show up.
+// before the second asks every POLL_EVERY_MS until the classes show up.
+// The checks never try to clear a Cloudflare challenge themselves: if one
+// (or any other answer that isn't WODBuster's JSON) comes back, checking
+// stops and the booking step takes over, which can clear it.
 export async function waitForOpening(
   page: Page,
   preferences: ReservationPreferences,
@@ -536,9 +545,40 @@ export async function waitForOpening(
   let polls = 0;
   while (Date.now() < deadline) {
     polls++;
-    const schedule = await withClearance(page, () =>
-      loadDay(page, origin, day)
-    ).catch(() => null);
+    let schedule: WireDay | null = null;
+    try {
+      // Plain call, no withClearance: clearing a challenge means opening the
+      // reservations page, which can take up to a minute — time we'd lose
+      // right at the opening. The booking step handles clearance instead.
+      schedule = await loadDay(page, origin, day);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (
+        error instanceof ChallengeError ||
+        (error instanceof ApiError && error.message.includes(NOT_JSON))
+      ) {
+        console.log(
+          '🛡️ ' +
+            message +
+            ' while checking whether ' +
+            date +
+            ' had opened (check ' +
+            polls +
+            ') — stopping the checks and booking now; the booking step will deal with Cloudflare if needed.'
+        );
+        return { date };
+      }
+      // Anything else (a network hiccup, a 5xx…) — keep checking.
+      console.log(
+        '⚠️ Check ' +
+          polls +
+          ' for ' +
+          date +
+          ' failed (' +
+          message +
+          ') — checking again.'
+      );
+    }
     if (schedule && parseDay(schedule).length > 0) {
       console.log(
         '🔓 ' +
