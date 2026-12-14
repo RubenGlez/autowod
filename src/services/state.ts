@@ -61,11 +61,15 @@ const TERMINAL: TerminalBookingStatus[] = [
   'different-time',
 ];
 
+export function isDateCovered(state: BookingState, date: string): boolean {
+  return TERMINAL.includes(state[date]);
+}
+
 export function allDatesCovered(
   state: BookingState,
   dates: string[]
 ): boolean {
-  return dates.length > 0 && dates.every(d => TERMINAL.includes(state[d]));
+  return dates.length > 0 && dates.every(d => isDateCovered(state, d));
 }
 
 export function terminalStatusFromResult(

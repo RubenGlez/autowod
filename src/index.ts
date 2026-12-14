@@ -5,13 +5,25 @@ import {
   processReservations,
   reportResults,
 } from './services/reservation';
-import { bookViaApi } from './services/api';
-import { ChallengeError } from './services/cloudflare';
+import {
+  bookViaApi,
+  ensureApiAccess,
+  Opening,
+  waitForOpening,
+} from './services/api';
+import { ChallengeError, waitForChallengeToClear } from './services/cloudflare';
+import {
+  madridClock,
+  parseWaitUntil,
+  PREWARM_MS,
+  sleepUntil,
+} from './services/timing';
 import { startVirtualDisplay } from './services/display';
 import { resolveChrome } from './services/browser';
 import {
   allDatesCovered,
   getUpcomingBookableDates,
+  isDateCovered,
   loadState,
   saveState,
   updateState,
@@ -49,18 +61,26 @@ function validateConfig() {
 
 type DayResults = Array<{ weekDay: string; result: ReservationResult }>;
 
-// Books through WODBuster's JSON handlers first. If Cloudflare challenges
-// them, open the reservations page so the check can clear in the browser,
-// then try again; the old click-the-buttons flow is the last resort.
-async function book(page: Page): Promise<DayResults> {
+interface BookOptions {
+  covered: Set<string>;
+  first?: Opening;
+}
+
+// Books through WODBuster's JSON handlers (the session is already through
+// Cloudflare by now). If Cloudflare challenges them again, open the
+// reservations page so the check can clear, then try again; the old
+// click-the-buttons flow is the last resort.
+async function book(page: Page, opts: BookOptions): Promise<DayResults> {
   try {
     console.log("Booking through WODBuster's booking API...");
-    return await bookViaApi(page, reservationsPreferences);
+    return await bookViaApi(page, reservationsPreferences, opts);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (!(error instanceof ChallengeError)) {
       console.log(
-        `⚠️ Booking API failed (${message}) — falling back to the reservations page.`
+        '⚠️ Booking API failed (' +
+          message +
+          ') — falling back to the reservations page.'
       );
       if (!(await goToReservations(page))) {
         throw new Error(
@@ -70,7 +90,9 @@ async function book(page: Page): Promise<DayResults> {
       return processReservations(page, reservationsPreferences);
     }
     console.log(
-      `🛡️ ${message} — opening the reservations page to let the check clear.`
+      '🛡️ ' +
+        message +
+        ' — opening the reservations page to let the check clear.'
     );
   }
 
@@ -81,10 +103,12 @@ async function book(page: Page): Promise<DayResults> {
   }
   try {
     console.log('Retrying the booking API now that the check has cleared...');
-    return await bookViaApi(page, reservationsPreferences);
+    return await bookViaApi(page, reservationsPreferences, opts);
   } catch (error) {
     console.log(
-      `⚠️ Booking API failed again (${error instanceof Error ? error.message : error}) — using the reservations page.`
+      '⚠️ Booking API failed again (' +
+        (error instanceof Error ? error.message : error) +
+        ') — using the reservations page.'
     );
     await goToReservations(page);
     return processReservations(page, reservationsPreferences);
@@ -102,6 +126,23 @@ async function main() {
     );
     return;
   }
+  const covered = new Set(upcomingDates.filter(d => isDateCovered(state, d)));
+
+  // A scheduled run arrives up to 5h early: sleep (no browser yet) until a
+  // few minutes before the booking time, then log in and get past Cloudflare
+  // while there's time to spare, so the booking itself goes out on the second.
+  const waitUntil = parseWaitUntil(process.env.WAIT_UNTIL);
+  if (waitUntil) {
+    const prewarmAt = waitUntil - PREWARM_MS;
+    console.log(
+      '⏳ Booking at ' +
+        madridClock(waitUntil) +
+        ' (Spain time). Logging in at ' +
+        madridClock(Math.max(prewarmAt, Date.now())) +
+        '.'
+    );
+    await sleepUntil(prewarmAt);
+  }
 
   // Look like the ordinary Chrome this is: no faked User-Agent (a Windows
   // Chrome 91 claim on a Linux Chrome is an easy bot tell), no automation
@@ -110,7 +151,9 @@ async function main() {
   const stopDisplay = isCI ? await startVirtualDisplay() : null;
   const withWindow = !isCI || !!process.env.DISPLAY;
   const chrome = await resolveChrome();
-  console.log('🌐 Using Chrome at ' + chrome.executablePath + ' (' + chrome.source + ')');
+  console.log(
+    '🌐 Using Chrome at ' + chrome.executablePath + ' (' + chrome.source + ')'
+  );
   const browser = await launch({
     executablePath: chrome.executablePath,
     headless: !withWindow,
@@ -146,13 +189,23 @@ async function main() {
 
     const loginUrl = `${baseUrl}/account/login.aspx`;
 
+    // Don't wait for every script and tracker on the page: the login form is
+    // all we need, and login() waits for it.
     console.log('Opening the login page...');
-    await page.goto(loginUrl);
+    await page.goto(loginUrl, { waitUntil: 'domcontentloaded' });
+    await waitForChallengeToClear(page);
 
     console.log('Logging in...');
     await login(page, email, password);
+    await ensureApiAccess(page);
 
-    const dayResults = await book(page);
+    const first = waitUntil
+      ? await waitForOpening(page, reservationsPreferences, {
+          waitUntil,
+          covered,
+        })
+      : undefined;
+    const dayResults = await book(page, { covered, first });
     reportResults(dayResults);
     saveState(
       updateState(
