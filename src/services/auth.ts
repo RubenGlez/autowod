@@ -147,7 +147,7 @@ export async function login(
 
     const where = new URL(page.url());
     console.log(
-      `⚠️ Login attempt ${attempt}/${LOGIN_ATTEMPTS} didn't go through (at ${where.host}${where.pathname}):\n   ${await describePage(page, email, { 'device panel': DEVICE_PANEL })}`
+      `⚠️ Login attempt ${attempt}/${LOGIN_ATTEMPTS} didn't go through (at ${where.host}${where.pathname}):\n   ${await describePage(page, email, { extraSelectors: { 'device panel': DEVICE_PANEL } })}`
     );
   }
 

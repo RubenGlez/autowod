@@ -10,6 +10,7 @@ import {
 import { email } from '../config';
 import { SCAN_DAYS } from '../settings';
 import { describePage } from './diagnostics';
+import { EMAIL_INPUT } from './auth';
 import { gymToday } from './date';
 import { waitForChallengeToClear } from './cloudflare';
 
@@ -34,8 +35,15 @@ export async function goToReservations(page: Page): Promise<boolean> {
 async function logPage(page: Page, why: string): Promise<void> {
   console.log(
     `🩺 ${why}. The page shows:\n   ${await describePage(page, email, {
-      'class slots': '[data-magellan-destination]',
-      'next-day link (a.next)': 'a.next',
+      // The reservations page lists the athletes booked into each class:
+      // keep their names out of the public run log.
+      includeText: false,
+      controlSelector: 'button, input[type=submit]',
+      extraSelectors: {
+        'class slots': '[data-magellan-destination]',
+        'next-day link (a.next)': 'a.next',
+        'login form': EMAIL_INPUT,
+      },
     })}`
   );
 }
@@ -119,14 +127,23 @@ async function findReservationButton(
   if (buttons.length === 0) return null;
   if (!className) return buttons[0];
 
-  // Never book another class instead of the one asked for.
+  // Never book another class instead of the one asked for. Every class at
+  // this time shares the slot's section, so match on each button's own class
+  // block: the widest ancestor inside the section that holds no other
+  // booking button. (Reading the whole section matched the first button.)
   const wanted = looseText(className);
   for (const button of buttons) {
-    const sectionText = await button.evaluate(el => {
+    const classText = await button.evaluate(el => {
       const section = el.closest('[data-magellan-destination]');
-      return section?.textContent ?? '';
+      let block: Element = el;
+      while (block.parentElement && block.parentElement !== section) {
+        const parent = block.parentElement;
+        if (parent.querySelectorAll('button:not(.wod)').length > 1) break;
+        block = parent;
+      }
+      return block.textContent ?? '';
     });
-    if (looseText(sectionText).includes(wanted)) return button;
+    if (looseText(classText).includes(wanted)) return button;
   }
   return 'no such class';
 }
