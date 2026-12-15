@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Page } from 'puppeteer-core';
-import { bookViaApi } from '../services/api';
+import { bookViaApi, findNextOpening } from '../services/api';
 import { ReservationPreferences } from '../types';
 
 const ORIGIN = 'https://osadia.wodbuster.com';
@@ -126,5 +126,42 @@ describe('bookViaApi — scanning ahead', () => {
         '&connectionId='
     );
     expect(results[0].result.success).toBe(true);
+  });
+});
+
+describe('findNextOpening', () => {
+  it("reads WODBuster's countdown from the first day that isn't open, chosen or not", async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const now = Date.parse('2026-12-15T09:18:00Z'); // Tuesday 10:18 Madrid
+    vi.setSystemTime(new Date(now));
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const { page, calls } = fakePage({
+      [day('2026-12-15')]: classes(['WOD']),
+      [day('2026-12-16')]: classes(['WOD']),
+      // Thursday opens tonight at 22:30: 12h 12min from now.
+      [day('2026-12-17')]: {
+        Data: [],
+        SegundosHastaPublicacion: 12 * 3600 + 12 * 60,
+      },
+    });
+    const next = await findNextOpening(page);
+    expect(next).toEqual({
+      date: '2026-12-17',
+      opensAt: Date.parse('2026-12-15T21:30:00Z'),
+    });
+    expect(calls).toHaveLength(3);
+  });
+
+  it('gives no time when WODBuster gives no countdown', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-15T09:18:00Z'));
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const { page } = fakePage({
+      [day('2026-12-15')]: { Data: [] },
+    });
+    expect(await findNextOpening(page)).toEqual({
+      date: '2026-12-15',
+      opensAt: null,
+    });
   });
 });

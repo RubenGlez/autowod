@@ -5,6 +5,7 @@ import {
   TerminalBookingStatus,
 } from '../types';
 import { gymToday } from './date';
+import { LearnedOpening, parseOpening } from '../gate';
 
 // Kept between runs with actions/cache (see daily-reservation.yml).
 export const STATE_FILE = 'booking-state.json';
@@ -15,6 +16,10 @@ export interface StateFile {
   // When a run last finished going through the classes (epoch ms). A queued
   // run for the same opening finds it later than the opening and stops.
   checkedAfter?: number;
+  // When the gym opens bookings, learned from WODBuster (read by src/gate.ts).
+  opening?: LearnedOpening;
+  // When a run last set out to learn it while nothing was learned yet.
+  learnAttemptAt?: number;
 }
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -33,11 +38,14 @@ export function parseState(json: string): StateFile {
   try {
     const raw = JSON.parse(json);
     if (raw && typeof raw === 'object' && 'bookings' in raw) {
-      return {
-        bookings: onlyDates(raw.bookings),
-        checkedAfter:
-          typeof raw.checkedAfter === 'number' ? raw.checkedAfter : undefined,
-      };
+      const state: StateFile = { bookings: onlyDates(raw.bookings) };
+      if (typeof raw.checkedAfter === 'number')
+        state.checkedAfter = raw.checkedAfter;
+      const opening = parseOpening(raw.opening);
+      if (opening) state.opening = opening;
+      if (typeof raw.learnAttemptAt === 'number')
+        state.learnAttemptAt = raw.learnAttemptAt;
+      return state;
     }
     return { bookings: onlyDates(raw) };
   } catch {

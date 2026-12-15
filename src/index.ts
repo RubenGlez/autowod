@@ -10,9 +10,11 @@ import {
 import {
   bookViaApi,
   ensureApiAccess,
+  findNextOpening,
   Opening,
   waitForOpening,
 } from './services/api';
+import { APPROACH_MS, LearnedOpening, learnOpening } from './gate';
 import { ChallengeError, waitForChallengeToClear } from './services/cloudflare';
 import {
   madridClock,
@@ -165,47 +167,54 @@ async function freshLogin(page: Page): Promise<void> {
   await login(page, email, password);
 }
 
-async function main() {
-  if (!checkSettings()) return;
+// Writes a line to the job summary (when there is one).
+function summarize(markdown: string): void {
+  const summary = process.env.GITHUB_STEP_SUMMARY;
+  if (summary) appendFileSync(summary, markdown + '\n');
+}
 
-  const state = loadState();
-  const openingAt = parseWaitUntil(process.env.OPENING_AT);
-  if (alreadyCheckedAfter(state, openingAt)) {
-    console.log(
-      '✅ An earlier run already went through the classes after ' +
-        madridClock(openingAt as number) +
-        ' (Spain time) — nothing left to do.'
-    );
-    return;
+function describeOpening(opening: LearnedOpening | undefined): string {
+  if (!opening) {
+    return "🕒 AutoWOD couldn't read yet when your gym opens bookings. It will try again in a few hours; until then it books what's open whenever it runs.";
   }
-  const covered = coveredDates(state);
+  const times = new Set(Object.values(opening.byWeekday).concat(opening.last));
+  const detail =
+    times.size > 1
+      ? ' (by day: ' +
+        Object.entries(opening.byWeekday)
+          .map(([d, t]) => d + ' ' + t)
+          .join(', ') +
+        ')'
+      : '';
+  return (
+    '🕒 Your gym opens bookings at ' +
+    opening.last +
+    ' (Spain time)' +
+    detail +
+    ", as WODBuster's countdown shows. AutoWOD keeps checking it, so nothing to set."
+  );
+}
 
-  // A scheduled run arrives up to 5h early: sleep (no browser yet) until a
-  // few minutes before the booking time, then log in and get past Cloudflare
-  // while there's time to spare, so the booking itself goes out on the second.
-  const waitUntil = parseWaitUntil(process.env.WAIT_UNTIL);
-  if (waitUntil) {
-    const prewarmAt = waitUntil - PREWARM_MS;
-    console.log(
-      '⏳ Booking at ' +
-        madridClock(waitUntil) +
-        ' (Spain time). Logging in at ' +
-        madridClock(Math.max(prewarmAt, Date.now())) +
-        '.'
-    );
-    await sleepUntil(prewarmAt);
-  }
+interface PassResult {
+  ok: boolean;
+  nextOpening: number | null; // epoch ms, from WODBuster's countdown
+}
 
-  // Look like the ordinary Chrome this is: no faked User-Agent (a Windows
-  // Chrome 91 claim on a Linux Chrome is an easy bot tell), no automation
-  // flag. In GitHub Actions Chrome gets a virtual screen (Xvfb), so it runs
-  // with a real window instead of in headless mode.
-  const stopDisplay = isCI ? await startVirtualDisplay() : null;
-  const withWindow = !isCI || !!process.env.DISPLAY;
+// One go: start Chrome, log in (or reuse the remembered session), wait for
+// the opening if there is one to wait for, book, and read when bookings open
+// next. Saves the state (bookings, learned opening) before returning.
+async function bookingPass(
+  waitUntil: number | null,
+  withWindow: boolean
+): Promise<PassResult> {
   const chrome = await resolveChrome();
   console.log(
     '🌐 Using Chrome at ' + chrome.executablePath + ' (' + chrome.source + ')'
   );
+  // Look like the ordinary Chrome this is: no faked User-Agent (a Windows
+  // Chrome 91 claim on a Linux Chrome is an easy bot tell), no automation
+  // flag. In GitHub Actions Chrome gets a virtual screen (Xvfb), so it runs
+  // with a real window instead of in headless mode.
   const browser = await launch({
     executablePath: chrome.executablePath,
     headless: !withWindow,
@@ -225,6 +234,8 @@ async function main() {
   });
 
   let loggedIn = false;
+  let state = loadState();
+  const result: PassResult = { ok: false, nextOpening: null };
   try {
     console.log('Creating new page...');
     const page = await browser.newPage();
@@ -276,6 +287,7 @@ async function main() {
     loggedIn = true;
     await saveSession(browser, email, password);
 
+    const covered = coveredDates(state);
     const first = waitUntil
       ? await waitForOpening(page, reservationsPreferences, {
           waitUntil,
@@ -284,12 +296,54 @@ async function main() {
       : undefined;
     const dayResults = await book(page, { covered, first });
     reportResults(dayResults);
-    saveState(
-      updateState(
-        state,
-        dayResults.map(({ result }) => ({ date: result.date, result }))
-      )
+    state = updateState(
+      state,
+      dayResults.map(({ result }) => ({ date: result.date, result }))
     );
+    result.ok = true;
+
+    // When do bookings open next? Learned every time, so a gym that changes
+    // its opening time is followed. Never fails the run.
+    try {
+      const next = await findNextOpening(page);
+      const learned = next?.opensAt
+        ? learnOpening(state.opening, next.opensAt, Date.now())
+        : null;
+      if (learned && next?.opensAt) {
+        if (state.opening?.last !== learned.last)
+          console.log(
+            '🕒 Learned: your gym opens bookings at ' +
+              learned.last +
+              ' (Spain time)' +
+              (state.opening ? ' — it was ' + state.opening.last : '') +
+              '.'
+          );
+        state.opening = learned;
+        delete state.learnAttemptAt;
+        result.nextOpening = next.opensAt;
+        console.log(
+          '🕒 Next opening: ' +
+            next.date +
+            ' opens at ' +
+            madridClock(next.opensAt) +
+            ' (Spain time).'
+        );
+      } else {
+        console.log(
+          "🕒 WODBuster didn't give a usable countdown this time — keeping " +
+            (state.opening
+              ? 'the opening time learned before (' + state.opening.last + ').'
+              : 'no opening time yet.')
+        );
+      }
+    } catch (error) {
+      console.log(
+        '⚠️ Could not read when bookings open next (' +
+          (error instanceof Error ? error.message : String(error)) +
+          ').'
+      );
+    }
+    summarize(describeOpening(state.opening));
   } catch (error) {
     console.error(
       'Error in the script:',
@@ -297,9 +351,69 @@ async function main() {
     );
     process.exitCode = 1;
   } finally {
+    saveState(state);
     // Again after booking, in case WODBuster refreshed a cookie meanwhile.
     if (loggedIn) await saveSession(browser, email, password);
     await browser.close();
+  }
+  return result;
+}
+
+async function main() {
+  let state = loadState();
+  // Nothing learned yet: note the attempt (even if the settings turn out to
+  // be wrong), so the gate doesn't send a run every two hours.
+  if (!state.opening) {
+    state = { ...state, learnAttemptAt: Date.now() };
+    saveState(state);
+  }
+  if (!checkSettings()) return;
+
+  const openingAt = parseWaitUntil(process.env.OPENING_AT);
+  if (alreadyCheckedAfter(state, openingAt)) {
+    console.log(
+      '✅ An earlier run already went through the classes after ' +
+        madridClock(openingAt as number) +
+        ' (Spain time) — nothing left to do.'
+    );
+    return;
+  }
+
+  const scheduled = process.env.EVENT_NAME === 'schedule';
+  const stopDisplay = isCI ? await startVirtualDisplay() : null;
+  const withWindow = !isCI || !!process.env.DISPLAY;
+  try {
+    let waitUntil = parseWaitUntil(process.env.WAIT_UNTIL);
+    for (let pass = 1; pass <= 2; pass++) {
+      // A scheduled run arrives up to 5h early: sleep (no browser yet) until
+      // a few minutes before the opening, then log in and get past
+      // Cloudflare while there's time to spare, so the booking itself goes
+      // out on the second.
+      if (waitUntil) {
+        const prewarmAt = waitUntil - PREWARM_MS;
+        console.log(
+          '⏳ Booking at ' +
+            madridClock(waitUntil) +
+            ' (Spain time). Logging in at ' +
+            madridClock(Math.max(prewarmAt, Date.now())) +
+            '.'
+        );
+        await sleepUntil(prewarmAt);
+      }
+      const { ok, nextOpening } = await bookingPass(waitUntil, withWindow);
+      // A scheduled run that didn't know the opening yet (so it booked
+      // straight away) stays for the opening when it's close enough.
+      if (!ok || !scheduled || waitUntil || !nextOpening) break;
+      const ahead = nextOpening - Date.now();
+      if (ahead <= 0 || ahead > APPROACH_MS) break;
+      console.log(
+        '⏳ Bookings open in ' +
+          Math.round(ahead / 60000) +
+          ' min — this run stays and books on the second.'
+      );
+      waitUntil = nextOpening;
+    }
+  } finally {
     stopDisplay?.();
     console.log('Script finished');
   }

@@ -273,14 +273,6 @@ export async function bookDayViaApi(
 
   if (classes.length === 0) {
     const opensIn = schedule.SegundosHastaPublicacion ?? 0;
-    console.log(
-      '🕒 WODBuster for ' +
-        date +
-        ': SegundosHastaPublicacion=' +
-        JSON.stringify(schedule.SegundosHastaPublicacion) +
-        ', PrimeraHoraPublicacion=' +
-        JSON.stringify(schedule.PrimeraHoraPublicacion)
-    );
     return {
       result: {
         success: false,
@@ -479,6 +471,44 @@ export async function ensureApiAccess(page: Page): Promise<void> {
   );
 }
 
+export interface NextOpening {
+  date: string; // the first day that isn't open yet
+  opensAt: number | null; // epoch ms, from WODBuster's countdown
+}
+
+// Finds when bookings open next: the first day (chosen or not) with no
+// classes yet, and WODBuster's countdown for it. WODBuster only gives the
+// countdown (SegundosHastaPublicacion) for the next day to open; later days
+// come back empty with no countdown.
+export async function findNextOpening(page: Page): Promise<NextOpening | null> {
+  const origin = new URL(page.url()).origin;
+  for (const d of windowDays()) {
+    const sentAt = Date.now();
+    const schedule = await withClearance(page, () =>
+      loadDay(page, origin, d.day)
+    );
+    if (parseDay(schedule).length > 0) continue;
+    // The server counted at some point during the request: use the middle.
+    const at = (sentAt + Date.now()) / 2;
+    const seconds = schedule.SegundosHastaPublicacion;
+    console.log(
+      '🕒 First day not open yet: ' +
+        d.date +
+        ' (WODBuster: SegundosHastaPublicacion=' +
+        JSON.stringify(seconds) +
+        ', PrimeraHoraPublicacion=' +
+        JSON.stringify(schedule.PrimeraHoraPublicacion) +
+        ')'
+    );
+    const opensAt =
+      typeof seconds === 'number' && Number.isFinite(seconds) && seconds > 0
+        ? Math.round(at + seconds * 1000)
+        : null;
+    return { date: d.date, opensAt };
+  }
+  return null;
+}
+
 export interface Opening {
   date: string | null; // the configured day that opened, if any
   schedule?: WireDay; // its classes, already fetched
@@ -486,7 +516,7 @@ export interface Opening {
 
 // Waits, logged in, for the next configured day to open, and returns the
 // moment it does. Syncs with WODBuster's own countdown when it agrees with
-// BOOKING_TIME, refreshes it (and the session) every minute, and from just
+// the expected opening (learned in earlier runs), refreshes it (and the session) every minute, and from just
 // before the second asks every POLL_EVERY_MS until the classes show up.
 // The checks never try to clear a Cloudflare challenge themselves: if one
 // (or any other answer that isn't WODBuster's JSON) comes back, checking
@@ -528,7 +558,7 @@ export async function waitForOpening(
     ' (Spain time, ' +
     (plan.synced
       ? "WODBuster's countdown"
-      : 'BOOKING_TIME — WODBuster says ' +
+      : 'the opening time learned in earlier runs — WODBuster says ' +
         (seconds ? Math.round(seconds / 60) + ' min' : 'nothing')) +
     ')';
   console.log(describe());
