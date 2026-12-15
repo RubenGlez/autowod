@@ -7,14 +7,15 @@ import { ReservationPreferences } from '../types';
 const ORIGIN = 'https://osadia.wodbuster.com';
 const RESERVATIONS = ORIGIN + '/athlete/reservas.aspx';
 
+const at1930 = { time: '19:30', className: null, raw: '19:30' };
 const everyDay: ReservationPreferences = {
-  monday: '19:30',
-  tuesday: '19:30',
-  wednesday: '19:30',
-  thursday: '19:30',
-  friday: '19:30',
-  saturday: '19:30',
-  sunday: '19:30',
+  monday: at1930,
+  tuesday: at1930,
+  wednesday: at1930,
+  thursday: at1930,
+  friday: at1930,
+  saturday: at1930,
+  sunday: at1930,
 };
 
 const closed = { Data: [], SegundosHastaPublicacion: 2 };

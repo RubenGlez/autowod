@@ -13,29 +13,19 @@ export const DEFAULT_BOOKING_TIME = '22:30';
 export const APPROACH_MS = 5 * 60 * 60 * 1000; // a GitHub job can't run past 6h
 export const GRACE_MS = 10 * 60 * 1000;
 
-const WEEKDAYS = [
-  'sunday',
-  'monday',
-  'tuesday',
-  'wednesday',
-  'thursday',
-  'friday',
-  'saturday',
-];
-
 export interface GateInput {
   now: Date;
   event: string; // github.event_name
-  waitForWindow?: boolean; // manual runs only
   bookingTime?: string;
-  frequency?: string;
-  weekday?: string;
 }
 
 export interface GateResult {
   proceed: boolean;
   // Epoch ms of the booking moment to wait for; null means book right away.
   waitUntil: number | null;
+  // Epoch ms of the opening this run is for (scheduled runs), so a run
+  // queued behind another for the same opening can stop early.
+  openingAt: number | null;
   bookingTime: string;
   notes: string[];
 }
@@ -118,36 +108,18 @@ export function decide(input: GateInput): GateResult {
   const notes: string[] = [];
   const { time: bookingTime, note } = normalizeBookingTime(input.bookingTime);
   if (note) notes.push(note);
-
-  let frequency = (input.frequency || 'daily').trim().toLowerCase();
-  const weekday = (input.weekday || 'sunday').trim().toLowerCase();
-  if (frequency !== 'daily' && frequency !== 'weekly') {
-    notes.push(
-      "Unknown BOOKING_FREQUENCY '" +
-        input.frequency +
-        "'; defaulted to daily for this run."
-    );
-    frequency = 'daily';
-  }
-  if (frequency === 'weekly' && !WEEKDAYS.includes(weekday)) {
-    notes.push(
-      "Unknown BOOKING_WEEKDAY '" +
-        input.weekday +
-        "'; defaulted to daily for this run."
-    );
-    frequency = 'daily';
-  }
-
   const nowMs = input.now.getTime();
-  const manual = input.event === 'workflow_dispatch';
 
-  if (manual && !input.waitForWindow) {
-    notes.push(
-      'Manual run — booking right away instead of waiting for ' +
-        bookingTime +
-        ' (Spain time).'
-    );
-    return { proceed: true, waitUntil: null, bookingTime, notes };
+  // "Run workflow" from the Actions tab: book whatever is open, right now.
+  if (input.event === 'workflow_dispatch') {
+    notes.push('Manual run — booking right away.');
+    return {
+      proceed: true,
+      waitUntil: null,
+      openingAt: null,
+      bookingTime,
+      notes,
+    };
   }
 
   const today = madridParts(input.now).date;
@@ -155,30 +127,6 @@ export function decide(input: GateInput): GateResult {
     const date = addDays(today, offset);
     return { date, at: madridEpoch(date, bookingTime) };
   });
-
-  if (manual) {
-    // "Wait for BOOKING_TIME" from the Actions tab: the next booking time,
-    // as long as one job can wait that long.
-    const next = windows.find(w => w.at > nowMs);
-    if (!next || next.at - nowMs > APPROACH_MS) {
-      notes.push(
-        'Manual run asked to wait for ' +
-          bookingTime +
-          ' (Spain time), but that is ' +
-          (next ? fmtMin(next.at - nowMs) : 'too far') +
-          ' away — more than one run can wait (5h). Start it closer to the time, or untick "wait".'
-      );
-      return { proceed: false, waitUntil: null, bookingTime, notes };
-    }
-    notes.push(
-      'Manual run — will log in shortly before ' +
-        bookingTime +
-        ' (Spain time) and book on the second, in ' +
-        fmtMin(next.at - nowMs) +
-        '.'
-    );
-    return { proceed: true, waitUntil: next.at, bookingTime, notes };
-  }
 
   const current = windows.find(
     w => nowMs >= w.at - APPROACH_MS && nowMs <= w.at + GRACE_MS
@@ -192,20 +140,13 @@ export function decide(input: GateInput): GateResult {
         (next ? ', in ' + fmtMin(next.at - nowMs) : '') +
         ' — too early for this run, so it stops here. A later run will book.'
     );
-    return { proceed: false, waitUntil: null, bookingTime, notes };
-  }
-
-  // Weekly mode gates on the day the booking lands on.
-  const landsOn = madridParts(new Date(current.at)).weekday;
-  if (frequency === 'weekly' && landsOn !== weekday) {
-    notes.push(
-      'Weekly mode is set to ' +
-        weekday +
-        '; this booking window falls on ' +
-        landsOn +
-        ', so this run stops here.'
-    );
-    return { proceed: false, waitUntil: null, bookingTime, notes };
+    return {
+      proceed: false,
+      waitUntil: null,
+      openingAt: null,
+      bookingTime,
+      notes,
+    };
   }
 
   if (current.at > nowMs) {
@@ -216,7 +157,13 @@ export function decide(input: GateInput): GateResult {
         fmtMin(current.at - nowMs) +
         '.'
     );
-    return { proceed: true, waitUntil: current.at, bookingTime, notes };
+    return {
+      proceed: true,
+      waitUntil: current.at,
+      openingAt: current.at,
+      bookingTime,
+      notes,
+    };
   }
   notes.push(
     'Booking window opened ' +
@@ -225,7 +172,13 @@ export function decide(input: GateInput): GateResult {
       bookingTime +
       ', Spain time) — booking right away.'
   );
-  return { proceed: true, waitUntil: null, bookingTime, notes };
+  return {
+    proceed: true,
+    waitUntil: null,
+    openingAt: current.at,
+    bookingTime,
+    notes,
+  };
 }
 
 function main() {
@@ -233,16 +186,15 @@ function main() {
   const result = decide({
     now: new Date(),
     event: env.EVENT_NAME ?? '',
-    waitForWindow: env.WAIT_FOR_WINDOW === 'true',
     bookingTime: env.BOOKING_TIME,
-    frequency: env.BOOKING_FREQUENCY,
-    weekday: env.BOOKING_WEEKDAY,
   });
   for (const n of result.notes) console.log(n);
+  const secs = (ms: number | null) =>
+    ms === null ? '' : String(Math.floor(ms / 1000));
   const out = [
     'proceed=' + result.proceed,
-    'wait_until=' +
-      (result.waitUntil === null ? '' : Math.floor(result.waitUntil / 1000)),
+    'wait_until=' + secs(result.waitUntil),
+    'opening_at=' + secs(result.openingAt),
     'booking_time=' + result.bookingTime,
   ];
   console.log(out.join('\n'));

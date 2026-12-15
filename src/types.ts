@@ -16,7 +16,15 @@ export type WeekDay =
   | 'saturday'
   | 'sunday';
 
-export type ReservationPreferences = Record<WeekDay, string | null>;
+// One day's setting, already checked: MONDAY=18h30|WOD becomes
+// { time: '18:30', className: 'WOD', raw: '18h30|WOD' }.
+export interface DayPreference {
+  time: string; // HH:MM
+  className: string | null;
+  raw: string; // what the user typed
+}
+
+export type ReservationPreferences = Record<WeekDay, DayPreference | null>;
 
 export type TerminalBookingStatus =
   | 'booked'
@@ -33,4 +41,7 @@ export interface ReservationResult {
   date?: string;
   time?: string;
   state?: ButtonText;
+  // Something the user should fix or look at (a class name that isn't on,
+  // no class at that time, WODBuster refused…). Shown in the job summary.
+  problem?: string;
 }

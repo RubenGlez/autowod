@@ -2,23 +2,16 @@ import { appendFileSync } from 'fs';
 import { Page, ElementHandle } from 'puppeteer-core';
 import {
   ButtonText,
+  DayPreference,
   ReservationPreferences,
   ReservationResult,
   WeekDay,
 } from '../types';
-import { availableDays, email } from '../config';
+import { email } from '../config';
+import { SCAN_DAYS } from '../settings';
 import { describePage } from './diagnostics';
 import { gymToday } from './date';
 import { waitForChallengeToClear } from './cloudflare';
-
-export function parsePreferenceValue(value: string | null): {
-  time: string | null;
-  className: string | null;
-} {
-  if (!value) return { time: null, className: null };
-  const [time, className] = value.split('|');
-  return { time: time.trim() || null, className: className?.trim() || null };
-}
 
 // Opens the reservations page and lets a Cloudflare check on it clear.
 // Returns false if the check never went away.
@@ -116,7 +109,7 @@ async function findReservationButton(
   page: Page,
   reservationKey: string,
   className: string | null
-): Promise<ElementHandle<Element> | null> {
+): Promise<ElementHandle<Element> | 'no such class' | null> {
   // Once a class's workout is published, a "Wod" button (class `wod`) that
   // only shows the workout sits before its booking button — skip it.
   const buttons = await page.$$(
@@ -124,42 +117,39 @@ async function findReservationButton(
   );
 
   if (buttons.length === 0) return null;
-  if (!className || buttons.length === 1) return buttons[0];
+  if (!className) return buttons[0];
 
+  // Never book another class instead of the one asked for.
+  const wanted = looseText(className);
   for (const button of buttons) {
     const sectionText = await button.evaluate(el => {
       const section = el.closest('[data-magellan-destination]');
       return section?.textContent ?? '';
     });
-    if (sectionText.toLowerCase().includes(className.toLowerCase())) {
-      return button;
-    }
+    if (looseText(sectionText).includes(wanted)) return button;
   }
+  return 'no such class';
+}
 
-  console.log(
-    `⚠️ Class "${className}" not found at this time slot — using first available`
-  );
-  return buttons[0];
+// Lower-case, no accents, single spaces (same as the booking API's matching).
+function looseText(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 export async function makeReservation(
   page: Page,
-  preference: string | null
+  preference: DayPreference
 ): Promise<ReservationResult> {
-  const { time, className } = parsePreferenceValue(preference);
+  const { time, className } = preference;
   const weekDay = await getWeekDayFromUrl(page);
   const date = getISODateFromUrl(page);
   const pageTitle = await page.$('.mainTitle');
   const pageTitleText = (await pageTitle?.evaluate(el => el.textContent)) ?? '';
-
-  if (!time) {
-    return {
-      success: false,
-      message: `📅 No time scheduled for ${weekDay}s`,
-      weekDay,
-      date,
-    };
-  }
 
   const reservationKey = getReservationKey(time);
   const reservationButton = await findReservationButton(
@@ -167,6 +157,20 @@ export async function makeReservation(
     reservationKey,
     className
   );
+
+  if (reservationButton === 'no such class') {
+    const problem = `No "${className}" class at ${time} on ${await getDateFromUrl(
+      page
+    )}. Nothing was booked: fix the class name in ${weekDay.toUpperCase()}, or leave just the time.`;
+    return {
+      success: false,
+      message: `🔍 ${problem}`,
+      weekDay,
+      date,
+      time,
+      problem,
+    };
+  }
 
   if (!reservationButton) {
     // List the slots the page does show, so a log tells "no class at that
@@ -180,15 +184,18 @@ export async function makeReservation(
         })
       )
       .catch(() => []);
+    const problem = `No class at ${time} on ${await getDateFromUrl(
+      page
+    )}. Nothing was booked. The page shows ${
+      slots.length ? slots.join(', ') : 'no classes'
+    }`;
     return {
       success: false,
-      message: `🔍 No reservation slot found for ${await getDateFromUrl(
-        page
-      )} at ${time} — page shows ${
-        slots.length ? slots.join(', ') : 'no slots'
-      }`,
+      message: `🔍 ${problem}`,
       weekDay,
+      date,
       time,
+      problem,
     };
   }
 
@@ -251,119 +258,92 @@ export async function makeReservation(
   return result;
 }
 
-function writeJobSummary(
-  dayResults: Array<{ weekDay: string; result: ReservationResult }>,
-  counts: {
-    booked: number;
-    waitlisted: number;
-    alreadyBooked: number;
-    skipped: number;
-    other: number;
-  }
-) {
-  const summaryFile = process.env.GITHUB_STEP_SUMMARY;
-  if (!summaryFile) return;
-
-  const statusLabel = (result: ReservationResult): string => {
-    if (!result.time) return '⏭️ Skipped';
-    if (result.state === 'Entrenar' && result.success) return '✅ Booked';
-    if (result.state === 'Avisar' && result.success) return '⏳ Waitlisted';
-    if (result.state === 'Borrar') return 'ℹ️ Already booked';
-    if (result.state === 'No avisar') return 'ℹ️ Already waitlisted';
-    if (result.state === 'Finalizada') return '❌ Class already finished';
-    if (result.state === 'Cambiar') return '⚠️ Booked at a different time';
-    return '🔍 Slot not found';
-  };
-
-  const rows = dayResults.map(({ weekDay, result }) => {
-    const day = weekDay.charAt(0).toUpperCase() + weekDay.slice(1);
-    const time = result.time ?? '—';
-    return `| ${day} | ${time} | ${statusLabel(result)} |`;
-  });
-
-  const totals = [
-    counts.booked > 0 ? `**${counts.booked} booked**` : null,
-    counts.waitlisted > 0 ? `${counts.waitlisted} waitlisted` : null,
-    counts.alreadyBooked > 0 ? `${counts.alreadyBooked} already booked` : null,
-    counts.skipped > 0 ? `${counts.skipped} skipped` : null,
-    counts.other > 0 ? `${counts.other} other` : null,
-  ]
-    .filter(Boolean)
-    .join(' · ');
-
-  const lines = [
-    '## 🏋️ AutoWOD Booking Results',
-    '',
-    '| Day | Time | Status |',
-    '|-----|------|--------|',
-    ...rows,
-    '',
-    totals,
-    '',
-  ];
-
-  appendFileSync(summaryFile, lines.join('\n'));
+// Label for a result in the summary table.
+export function statusLabel(result: ReservationResult): string {
+  if (result.state === 'Entrenar' && result.success) return '✅ Booked';
+  if (result.state === 'Avisar' && result.success) return '⏳ Waitlisted';
+  if (result.state === 'Borrar') return 'ℹ️ Already booked';
+  if (result.state === 'No avisar') return 'ℹ️ Already waitlisted';
+  if (result.state === 'Finalizada') return '❌ Class already finished';
+  if (result.state === 'Cambiar') return '⚠️ Booked at a different time';
+  if (result.message.startsWith('🔒')) return '🔒 Not open yet';
+  if (result.problem) return '⚠️ Not booked — see below';
+  return '❌ Not booked';
 }
 
-// Counts the results, logs the one-line summary and writes the job summary.
+export function resultsMarkdown(
+  dayResults: Array<{ weekDay: string; result: ReservationResult }>
+): string {
+  const rows = dayResults.map(({ weekDay, result }) => {
+    const day = weekDay.charAt(0).toUpperCase() + weekDay.slice(1);
+    return `| ${day} ${result.date ?? ''} | ${result.time ?? '—'} | ${statusLabel(result)} |`;
+  });
+  const lines = ['## 🏋️ AutoWOD booking results', ''];
+  if (rows.length === 0) {
+    lines.push('Nothing new to book this time.', '');
+  } else {
+    lines.push(
+      '| Day | Time | Status |',
+      '|-----|------|--------|',
+      ...rows,
+      ''
+    );
+  }
+  const problems = dayResults.filter(({ result }) => result.problem);
+  if (problems.length > 0) {
+    lines.push('### ⚠️ Needs your attention', '');
+    for (const { result } of problems) lines.push('- ' + result.problem);
+    lines.push('');
+  }
+  return lines.join('\n');
+}
+
+// Logs the one-line summary and writes the results to the job summary.
 export function reportResults(
   dayResults: Array<{ weekDay: string; result: ReservationResult }>
 ): void {
-  let booked = 0;
-  let waitlisted = 0;
-  let alreadyBooked = 0;
-  let other = 0;
-  let skipped = 0;
-
-  for (const { result } of dayResults) {
-    if (!result.time) {
-      skipped++;
-    } else if (result.state === 'Entrenar' && result.success) {
-      booked++;
-    } else if (
-      (result.state === 'Avisar' && result.success) ||
-      result.state === 'No avisar'
-    ) {
-      waitlisted++;
-    } else if (result.state === 'Borrar') {
-      alreadyBooked++;
-    } else {
-      other++;
-    }
-  }
-
+  const count = (label: string) =>
+    dayResults.filter(({ result }) => statusLabel(result) === label).length;
+  const problems = dayResults.filter(({ result }) => result.problem).length;
   console.log(
-    `📊 Summary -> booked: ${booked}, waitlist: ${waitlisted}, already booked: ${alreadyBooked}, skipped (no time): ${skipped}, other: ${other}`
+    `📊 Summary -> booked: ${count('✅ Booked')}, waitlist: ${count('⏳ Waitlisted')}, already booked: ${count('ℹ️ Already booked')}, not open yet: ${count('🔒 Not open yet')}, problems: ${problems}`
   );
-
-  writeJobSummary(dayResults, {
-    booked,
-    waitlisted,
-    alreadyBooked,
-    skipped,
-    other,
-  });
+  const summaryFile = process.env.GITHUB_STEP_SUMMARY;
+  if (summaryFile) appendFileSync(summaryFile, resultsMarkdown(dayResults));
 }
 
+// The old click-the-buttons flow, used only when the booking API fails.
+// Walks the calendar day by day from today, books the chosen days, and stops
+// at the first day that isn't open yet (or after SCAN_DAYS).
 export async function processReservations(
   page: Page,
   preferences: ReservationPreferences
 ): Promise<Array<{ weekDay: string; result: ReservationResult }>> {
   const dayResults: Array<{ weekDay: string; result: ReservationResult }> = [];
 
-  for (let i = 0; i < availableDays; i++) {
-    const weekDay = await getWeekDayFromUrl(page);
-    const preference = preferences[weekDay as WeekDay];
+  for (let i = 0; i < SCAN_DAYS; i++) {
+    const weekDay = (await getWeekDayFromUrl(page)) as WeekDay;
+    const preference = preferences[weekDay];
 
-    const result = await makeReservation(page, preference);
-    dayResults.push({ weekDay, result });
-    console.log(result.message);
+    if (preference) {
+      const notOpen = await page
+        .evaluate(() => document.body.innerText.includes('Disponible en'))
+        .catch(() => false);
+      if (notOpen) {
+        console.log(
+          `📆 ${getISODateFromUrl(page)} is not open for booking yet — stopping.`
+        );
+        break;
+      }
+      const result = await makeReservation(page, preference);
+      dayResults.push({ weekDay, result });
+      console.log(result.message);
+    }
 
-    if (i === availableDays - 1) break;
+    if (i === SCAN_DAYS - 1) break;
 
-    // The gym only opens reservations a few days ahead. Past that horizon the
-    // calendar's "next" control no longer advances the date, so stop instead
-    // of re-processing — and re-booking — the same last day.
+    // Past the gym's horizon the calendar's "next" control no longer
+    // advances the date, so stop instead of re-processing the same day.
     const dateBefore = getISODateFromUrl(page);
     await goToNextDay(page);
     if (getISODateFromUrl(page) === dateBefore) {

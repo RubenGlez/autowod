@@ -72,9 +72,13 @@ describe('booking API helpers', () => {
     const classes = parseDay(day);
     expect(pickClass(classes, '19:30', null).match?.id).toBe(11);
     expect(pickClass(classes, '19:30', 'endurance').match?.id).toBe(12);
-    const fallback = pickClass(classes, '19:30', 'Yoga');
-    expect(fallback.match?.id).toBe(11);
-    expect(fallback.note).toContain('Yoga');
+    // A class name that isn't on at that time books nothing, and says
+    // what is on instead.
+    const missing = pickClass(classes, '19:30', 'Yoga');
+    expect(missing.match).toBeNull();
+    expect(missing.others).toEqual(['CrossFit', 'Endurance']);
+    // Accents, case and spacing don't matter.
+    expect(pickClass(classes, '19:30', '  ENDURÁNCE ').match?.id).toBe(12);
     expect(pickClass(classes, '9:00', null).match?.id).toBe(13);
     expect(pickClass(classes, '20:00', null).match).toBeNull();
   });

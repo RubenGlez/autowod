@@ -5,7 +5,23 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [3.0.0] - Unreleased
+
+AutoWOD 3 needs only your login (`EMAIL`, `PASSWORD`) and your class times (`MONDAY`…`SUNDAY`). Every setting has one way to do it, and a setting AutoWOD can't use stops the run with a message that says what to fix. See *Upgrading from 2.x* in the README.
+
+### ⚠️ Breaking changes
+- `AVAILABLE_DAYS` is gone. AutoWOD looks ahead by itself, day by day, until the first chosen day that isn't open yet (at most 21 days ahead).
+- Weekly mode is gone: `BOOKING_FREQUENCY` and `BOOKING_WEEKDAY` are ignored. The daily runs already book a gym that opens the whole week at once.
+- *Run workflow* has no fields any more (*Days to book ahead*, *Wait for BOOKING_TIME*, *booking time*). A manual run books whatever is open, right away.
+- A day time AutoWOD can't read (`6pm`, `18,30`…) or having no day set at all now fails the run (red) with a message naming the variable and an example, instead of quietly booking nothing. `18:30`, `18.30`, `18h30`, `9:00` and `9` are all accepted.
+- With a class name (`18:30|WOD`), a class that isn't on at that time is no longer swapped for the first class at that time: nothing is booked, and the summary lists the classes that are on at that time under *Needs your attention*. Names match ignoring case and accents.
+- `booking-state.json` (in the Actions cache) has a new shape; 2.x files are still read.
+- Forks that edited `daily-reservation.yml` don't get the new workflow through *Sync fork*: use *Discard commits* or fork again.
+
+### Added
+- Each run's summary starts with **Your settings**: the days, times and classes as AutoWOD understood them, and the secrets as set/missing (never their values). It also lists old settings that are still set (`AVAILABLE_DAYS`, `BOOKING_FREQUENCY`, `BOOKING_WEEKDAY`, `TWO_CAPTCHA_API_KEY`) so you can delete them; they don't fail the run.
+- The results table shows the date of each day, marks days that aren't open yet as *🔒 Not open yet*, and lists anything you need to fix under *Needs your attention*.
+- A second scheduled run queued behind the one that already booked tonight's opening stops without opening a browser.
 
 ### Changed
 - Bookings go out on the second the day opens. The run logs in and gets past Cloudflare 5 minutes before `BOOKING_TIME`, syncs with WODBuster's own countdown, and books the moment the classes appear, starting with the day that just opened (it used to start Chrome and log in only at `BOOKING_TIME`, so the booking went out about 30 seconds late). Days already booked in an earlier run are skipped.
@@ -15,7 +31,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - AutoWOD remembers its browser between runs, so WODBuster stops emailing you about a new login ("nuevo inicio de sesión") every day. After logging in it keeps WODBuster's cookies (not Cloudflare's) in `wodbuster-session.enc`, encrypted with a key derived from your `PASSWORD` and `EMAIL`, and the workflow carries the file to the next run through the Actions cache. The next run restores them and skips the login if the session is still valid. Nothing to configure; if the file can't be read (e.g. you changed your password) AutoWOD just logs in as before.
 - The schedule keeps itself switched on: each run re-enables the workflow through GitHub's API, so GitHub's 60-day inactivity rule doesn't switch it off in your fork.
-- Manual runs have an optional *booking time* field, used together with *Wait for BOOKING_TIME* (mainly for testing).
 - AutoWOD drives the Google Chrome that GitHub's Ubuntu machines already have, through `puppeteer-core`, instead of downloading Puppeteer's own Chrome (and a headless shell nobody used) on every run. It downloads Chrome stable only if none is installed. The *Install Chrome for Puppeteer* step is gone.
 
 ### Removed
