@@ -2,7 +2,7 @@ import { Page } from 'puppeteer-core';
 import { baseUrl } from '../config';
 import { describePage } from './diagnostics';
 
-const EMAIL_INPUT = '#body_body_CtlLogin_IoEmail';
+export const EMAIL_INPUT = '#body_body_CtlLogin_IoEmail';
 const PASSWORD_INPUT = '#body_body_CtlLogin_IoPassword';
 const LOGIN_BUTTON = '#body_body_CtlLogin_CtlAceptar';
 // The device question ("remember this browser?") WODBuster sometimes shows
@@ -57,7 +57,7 @@ export function isLoginPage(url: string): boolean {
 // Still on the login page or form: the login didn't go through. The form
 // check alone isn't enough — WODBuster hides it mid-submit, and we once
 // reported "logged in" while still at wodbuster.com/account/login.aspx.
-export async function stillOnLogin(page: Page): Promise<boolean> {
+async function stillOnLogin(page: Page): Promise<boolean> {
   if (isLoginPage(page.url())) return true;
   const form = await page.$(EMAIL_INPUT).catch(() => null);
   return !!form && (await form.isVisible().catch(() => false));
