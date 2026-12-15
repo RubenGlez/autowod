@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 AutoWOD 3 needs only your login (`EMAIL`, `PASSWORD`) and your class times (`MONDAY`…`SUNDAY`). Every setting has one way to do it, and a setting AutoWOD can't use stops the run with a message that says what to fix. See *Upgrading from 2.x* in the README.
 
 ### ⚠️ Breaking changes
+- `BOOKING_TIME` is gone. AutoWOD learns when your gym opens bookings from WODBuster's own countdown every time it's logged in (per weekday, Spain time) and keeps it in the Actions cache. The first run, or the first after 7 days without a booking run, doesn't know it yet: it books what's open, learns the time and, if it's within 5 hours, stays and books on the second.
 - `AVAILABLE_DAYS` is gone. AutoWOD looks ahead by itself, day by day, until the first chosen day that isn't open yet (at most 21 days ahead).
 - Weekly mode is gone: `BOOKING_FREQUENCY` and `BOOKING_WEEKDAY` are ignored. The daily runs already book a gym that opens the whole week at once.
 - *Run workflow* has no fields any more (*Days to book ahead*, *Wait for BOOKING_TIME*, *booking time*). A manual run books whatever is open, right away.
@@ -19,7 +20,7 @@ AutoWOD 3 needs only your login (`EMAIL`, `PASSWORD`) and your class times (`MON
 - Forks that edited `daily-reservation.yml` don't get the new workflow through *Sync fork*: use *Discard commits* or fork again.
 
 ### Added
-- Each run's summary starts with **Your settings**: the days, times and classes as AutoWOD understood them, and the secrets as set/missing (never their values). It also lists old settings that are still set (`AVAILABLE_DAYS`, `BOOKING_FREQUENCY`, `BOOKING_WEEKDAY`, `TWO_CAPTCHA_API_KEY`) so you can delete them; they don't fail the run.
+- Each run's summary starts with **Your settings**: the days, times and classes as AutoWOD understood them, and the secrets as set/missing (never their values). It also lists old settings that are still set (`AVAILABLE_DAYS`, `BOOKING_TIME`, `BOOKING_FREQUENCY`, `BOOKING_WEEKDAY`, `TWO_CAPTCHA_API_KEY`) so you can delete them; they don't fail the run.
 - The results table shows the date of each day, marks days that aren't open yet as *🔒 Not open yet*, and lists anything you need to fix under *Needs your attention*.
 - A second scheduled run queued behind the one that already booked tonight's opening stops without opening a browser.
 

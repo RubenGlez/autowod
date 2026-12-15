@@ -78,6 +78,21 @@ describe('parseState', () => {
     });
   });
 
+  it('keeps the learned opening and the last attempt to learn it', () => {
+    const opening = {
+      byWeekday: { tuesday: '22:30' },
+      last: '22:30',
+      learnedAt: 1,
+    };
+    expect(
+      parseState(JSON.stringify({ bookings: {}, opening, learnAttemptAt: 2 }))
+    ).toEqual({ bookings: {}, opening, learnAttemptAt: 2 });
+    // A malformed opening is dropped (the gate then learns it again).
+    expect(
+      parseState(JSON.stringify({ bookings: {}, opening: { last: 'soon' } }))
+    ).toEqual({ bookings: {} });
+  });
+
   it('starts empty on a broken file', () => {
     expect(parseState('not json')).toEqual({ bookings: {} });
   });

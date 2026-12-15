@@ -1,22 +1,44 @@
 // Decides, at the start of every run, whether this run should book now, wait
-// for the booking window, or stop straight away. Runs with plain `node` (type
+// for the opening, or stop straight away. Runs with plain `node` (type
 // stripping) before anything is installed, so it has no imports beyond Node.
 //
 // Why: GitHub starts scheduled runs late — hours late, and more each month — so
 // the workflow fires every two hours and only the run that lands in the
-// approach window (up to APPROACH before BOOKING_TIME, or up to GRACE after it)
-// carries on. That run logs in a few minutes early and books on the second.
-import { appendFileSync } from 'node:fs';
+// approach window (up to APPROACH before the gym opens bookings, or up to
+// GRACE after) carries on. That run logs in a few minutes early and books on
+// the second.
+//
+// When the gym opens bookings is not a setting: AutoWOD learns it from
+// WODBuster's own countdown (SegundosHastaPublicacion) every time it is logged
+// in, and keeps it in booking-state.json (Actions cache) for this gate. With
+// nothing learned yet (first run, or the cache expired after 7 days unused) the
+// run goes ahead, logs in, learns it, and waits for it when it's close.
+import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 
 export const TIME_ZONE = 'Europe/Madrid';
-export const DEFAULT_BOOKING_TIME = '22:30';
 export const APPROACH_MS = 5 * 60 * 60 * 1000; // a GitHub job can't run past 6h
 export const GRACE_MS = 10 * 60 * 1000;
+// With nothing learned, at most one run tries to learn every this long, so a
+// wrong password or broken settings can't log in (or fail) every two hours.
+export const LEARN_RETRY_MS = 6 * 60 * 60 * 1000;
+// A countdown further away than this is not believed.
+export const MAX_COUNTDOWN_MS = 8 * 24 * 60 * 60 * 1000;
+export const STATE_FILE = 'booking-state.json';
+
+// When the gym opens bookings, Spain time, by the weekday it opens on
+// (e.g. { tuesday: '22:30' }); `last` is the most recent one seen, used for
+// weekdays not seen yet.
+export interface LearnedOpening {
+  byWeekday: Record<string, string>;
+  last: string; // HH:MM
+  learnedAt: number; // epoch ms
+}
 
 export interface GateInput {
   now: Date;
   event: string; // github.event_name
-  bookingTime?: string;
+  opening?: LearnedOpening | null;
+  learnAttemptAt?: number | null;
 }
 
 export interface GateResult {
@@ -26,8 +48,33 @@ export interface GateResult {
   // Epoch ms of the opening this run is for (scheduled runs), so a run
   // queued behind another for the same opening can stop early.
   openingAt: number | null;
-  bookingTime: string;
   notes: string[];
+}
+
+const MADRID = new Intl.DateTimeFormat('en-GB', {
+  timeZone: TIME_ZONE,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  weekday: 'long',
+  hourCycle: 'h23',
+});
+
+const WEEKDAYS = [
+  'sunday',
+  'monday',
+  'tuesday',
+  'wednesday',
+  'thursday',
+  'friday',
+  'saturday',
+];
+
+// Weekday of a calendar date (YYYY-MM-DD).
+export function weekdayOf(date: string): string {
+  return WEEKDAYS[new Date(date + 'T00:00:00Z').getUTCDay()];
 }
 
 // Calendar date and wall time in Madrid for an instant.
@@ -36,16 +83,7 @@ export function madridParts(at: Date): {
   weekday: string;
   time: string;
 } {
-  const parts = new Intl.DateTimeFormat('en-GB', {
-    timeZone: TIME_ZONE,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    weekday: 'long',
-    hourCycle: 'h23',
-  }).formatToParts(at);
+  const parts = MADRID.formatToParts(at);
   const get = (type: string) => parts.find(p => p.type === type)?.value ?? '';
   return {
     date: get('year') + '-' + get('month') + '-' + get('day'),
@@ -76,25 +114,68 @@ function addDays(date: string, days: number): string {
   return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
 }
 
-export function normalizeBookingTime(value: string | undefined): {
-  time: string;
-  note?: string;
+const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+// Reads the learned opening (and the last attempt to learn it) from the
+// state file's JSON. Anything malformed counts as nothing learned.
+export function readGateState(json: string | null): {
+  opening: LearnedOpening | null;
+  learnAttemptAt: number | null;
 } {
-  const v = (value ?? '').trim();
-  if (!v) return { time: DEFAULT_BOOKING_TIME };
-  const m = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(v);
-  if (!m) {
-    return {
-      time: DEFAULT_BOOKING_TIME,
-      note:
-        "Unknown BOOKING_TIME '" +
-        v +
-        "'; defaulted to " +
-        DEFAULT_BOOKING_TIME +
-        ' for this run.',
-    };
+  let raw: Record<string, unknown> = {};
+  try {
+    raw = json ? JSON.parse(json) : {};
+  } catch {
+    raw = {};
   }
-  return { time: m[1].padStart(2, '0') + ':' + m[2] };
+  const attempt =
+    typeof raw.learnAttemptAt === 'number' ? raw.learnAttemptAt : null;
+  return { opening: parseOpening(raw.opening), learnAttemptAt: attempt };
+}
+
+export function parseOpening(value: unknown): LearnedOpening | null {
+  if (!value || typeof value !== 'object') return null;
+  const o = value as Record<string, unknown>;
+  if (typeof o.last !== 'string' || !HHMM.test(o.last)) return null;
+  const byWeekday: Record<string, string> = {};
+  if (o.byWeekday && typeof o.byWeekday === 'object') {
+    for (const [k, v] of Object.entries(o.byWeekday)) {
+      if (typeof v === 'string' && HHMM.test(v)) byWeekday[k] = v;
+    }
+  }
+  return {
+    byWeekday,
+    last: o.last,
+    learnedAt: typeof o.learnedAt === 'number' ? o.learnedAt : 0,
+  };
+}
+
+// Folds one observed opening moment (now + WODBuster's countdown) into what
+// was learned. Returns null for a moment that isn't believable. If the gym
+// moved an opening it already had (say 22:30 -> 21:00), every weekday that
+// had the old time moves too: gyms change their opening time for all days.
+export function learnOpening(
+  prev: LearnedOpening | null | undefined,
+  opensAt: number,
+  nowMs: number
+): LearnedOpening | null {
+  if (!Number.isFinite(opensAt)) return null;
+  if (opensAt <= nowMs || opensAt - nowMs > MAX_COUNTDOWN_MS) return null;
+  // The countdown comes in whole seconds: round to the nearest minute.
+  const rounded = new Date(Math.round(opensAt / 60000) * 60000);
+  const { weekday, time } = madridParts(rounded);
+  const byWeekday = { ...(prev?.byWeekday ?? {}) };
+  const before = byWeekday[weekday];
+  if (before && before !== time) {
+    for (const k of Object.keys(byWeekday))
+      if (byWeekday[k] === before) byWeekday[k] = time;
+  }
+  byWeekday[weekday] = time;
+  return { byWeekday, last: time, learnedAt: nowMs };
+}
+
+export function openingTimeFor(opening: LearnedOpening, weekday: string) {
+  return opening.byWeekday[weekday] ?? opening.last;
 }
 
 function fmtMin(ms: number): string {
@@ -106,26 +187,46 @@ function fmtMin(ms: number): string {
 
 export function decide(input: GateInput): GateResult {
   const notes: string[] = [];
-  const { time: bookingTime, note } = normalizeBookingTime(input.bookingTime);
-  if (note) notes.push(note);
   const nowMs = input.now.getTime();
+  const none = { waitUntil: null, openingAt: null, notes };
 
   // "Run workflow" from the Actions tab: book whatever is open, right now.
   if (input.event === 'workflow_dispatch') {
-    notes.push('Manual run — booking right away.');
-    return {
-      proceed: true,
-      waitUntil: null,
-      openingAt: null,
-      bookingTime,
-      notes,
-    };
+    notes.push(
+      'Manual run — booking right away. ' +
+        (input.opening
+          ? 'Your gym opens bookings at ' +
+            input.opening.last +
+            ' (Spain time), as learned from WODBuster.'
+          : "AutoWOD doesn't know yet when your gym opens bookings; this run will find out.")
+    );
+    return { proceed: true, ...none };
+  }
+
+  const opening = input.opening;
+  if (!opening) {
+    const last = input.learnAttemptAt ?? null;
+    if (last !== null && nowMs - last < LEARN_RETRY_MS && nowMs >= last) {
+      notes.push(
+        "AutoWOD doesn't know yet when your gym opens bookings, and a run tried to find out " +
+          fmtMin(nowMs - last) +
+          ' ago — the next try is in ' +
+          fmtMin(last + LEARN_RETRY_MS - nowMs) +
+          '. Check that run if this keeps happening.'
+      );
+      return { proceed: false, ...none };
+    }
+    notes.push(
+      "AutoWOD doesn't know yet when your gym opens bookings: this run logs in, books what's open and reads the opening time from WODBuster (and waits for it if it's within 5 hours)."
+    );
+    return { proceed: true, ...none };
   }
 
   const today = madridParts(input.now).date;
   const windows = [-1, 0, 1].map(offset => {
     const date = addDays(today, offset);
-    return { date, at: madridEpoch(date, bookingTime) };
+    const time = openingTimeFor(opening, weekdayOf(date));
+    return { date, time, at: madridEpoch(date, time) };
   });
 
   const current = windows.find(
@@ -134,26 +235,22 @@ export function decide(input: GateInput): GateResult {
   if (!current) {
     const next = windows.find(w => w.at > nowMs);
     notes.push(
-      'Next booking at ' +
-        bookingTime +
-        ' (Spain time)' +
-        (next ? ', in ' + fmtMin(next.at - nowMs) : '') +
+      (next
+        ? 'Next opening at ' +
+          next.time +
+          ' (Spain time), in ' +
+          fmtMin(next.at - nowMs)
+        : 'No opening in the next hours') +
         ' — too early for this run, so it stops here. A later run will book.'
     );
-    return {
-      proceed: false,
-      waitUntil: null,
-      openingAt: null,
-      bookingTime,
-      notes,
-    };
+    return { proceed: false, ...none };
   }
 
   if (current.at > nowMs) {
     notes.push(
       'Will log in shortly before ' +
-        bookingTime +
-        ' (Spain time) and book on the second, in ' +
+        current.time +
+        ' (Spain time, when your gym opens bookings) and book on the second, in ' +
         fmtMin(current.at - nowMs) +
         '.'
     );
@@ -161,32 +258,28 @@ export function decide(input: GateInput): GateResult {
       proceed: true,
       waitUntil: current.at,
       openingAt: current.at,
-      bookingTime,
       notes,
     };
   }
   notes.push(
-    'Booking window opened ' +
+    'Bookings opened ' +
       fmtMin(nowMs - current.at) +
       ' ago (' +
-      bookingTime +
+      current.time +
       ', Spain time) — booking right away.'
   );
-  return {
-    proceed: true,
-    waitUntil: null,
-    openingAt: current.at,
-    bookingTime,
-    notes,
-  };
+  return { proceed: true, waitUntil: null, openingAt: current.at, notes };
 }
 
 function main() {
   const env = process.env;
+  const state = readGateState(
+    existsSync(STATE_FILE) ? readFileSync(STATE_FILE, 'utf-8') : null
+  );
   const result = decide({
     now: new Date(),
     event: env.EVENT_NAME ?? '',
-    bookingTime: env.BOOKING_TIME,
+    ...state,
   });
   for (const n of result.notes) console.log(n);
   const secs = (ms: number | null) =>
@@ -195,7 +288,6 @@ function main() {
     'proceed=' + result.proceed,
     'wait_until=' + secs(result.waitUntil),
     'opening_at=' + secs(result.openingAt),
-    'booking_time=' + result.bookingTime,
   ];
   console.log(out.join('\n'));
   if (env.GITHUB_OUTPUT)

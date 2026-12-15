@@ -57,11 +57,11 @@ Secrets are stored encrypted. Nobody can read them back, not even you.
 - Skip the days you don't want to book
 - **Two classes at the same time?** Add the class name after a `|`, for example `18:00|CrossFit`. If that class isn't on that day, AutoWOD books nothing and tells you
 
-**Only if your gym doesn't open bookings at 22:30 (Spain time):** add a variable `BOOKING_TIME` with your gym's time, for example `21:00`.
+That's all. You don't tell AutoWOD when your gym opens bookings: it reads it from WODBuster by itself.
 
 ### 5. Done! Check that it works
 
-From now on AutoWOD books by itself every evening when your gym opens bookings (22:30 Spain time unless you changed `BOOKING_TIME`).
+From now on AutoWOD books by itself, on the second your gym opens bookings.
 
 If you want to check your setup today instead of waiting for tonight:
 
@@ -117,10 +117,10 @@ Your login and class times are stored in your settings, so syncing never touches
 
 ## Upgrading from 2.x
 
-AutoWOD 3 is simpler: it looks ahead by itself and needs only your login and your class times.
+AutoWOD 3 is simpler: it finds out when your gym opens bookings and how far ahead, by itself, and needs only your login and your class times.
 
 - **Sync your copy** as above
-- **Delete the old settings** `AVAILABLE_DAYS`, `BOOKING_FREQUENCY`, `BOOKING_WEEKDAY` and the `TWO_CAPTCHA_API_KEY` secret if you have them. They're ignored, and each run's summary reminds you while they're still there
+- **Delete the old settings** `AVAILABLE_DAYS`, `BOOKING_TIME`, `BOOKING_FREQUENCY`, `BOOKING_WEEKDAY` and the `TWO_CAPTCHA_API_KEY` secret if you have them. They're ignored, and each run's summary reminds you while they're still there
 - **Gyms that open the whole week at once** need nothing special any more
 - **Did you ever edit the workflow file** (`.github/workflows/daily-reservation.yml`), for example to change the schedule? Then **Sync fork** can't update it and you keep the old schedule. Click **Sync fork** and choose **Discard commits** (this throws away your own edits and makes your copy identical to AutoWOD; your secrets and variables stay), or delete your copy and fork it again (then add your secrets and variables again)
 
@@ -164,8 +164,9 @@ If you pause it while a run is already in progress, that run may switch it back 
 - It shouldn't. AutoWOD remembers its browser between runs, so WODBuster recognises it instead of emailing you about a "nuevo inicio de sesión" every day. There's nothing to configure. You may still get the email now and then, for example the first time after an update or after you change your password
 - What it remembers is locked with your password, so nobody else can use it
 
-**My gym opens the whole week at once**
-- Nothing to do: AutoWOD books every day that is open, however far ahead
+**My gym opens the whole week at once, or not at 22:30**
+- Nothing to do: AutoWOD reads when your gym opens bookings from WODBuster's own countdown, and books every day that is open, however far ahead. The run summary shows the opening time it found ("Your gym opens bookings at …")
+- The very first run after you set it up (or after a week with no bookings) doesn't know the time yet: it books what's open, reads the time, and waits for it if it's within a few hours
 
 **The wrong class was booked when several classes start at the same time**
 - Add the class name: `MONDAY` = `18:00|CrossFit`. Capital letters and accents don't matter
@@ -174,7 +175,7 @@ If you pause it while a run is already in progress, that run may switch it back 
 
 ## How it works
 
-AutoWOD runs for free on GitHub's computers. It checks in every couple of hours; when booking is about to open, it logs in to WODBuster a few minutes early and books your classes the second the new day opens. It also keeps itself switched on so GitHub doesn't turn it off. You don't need to install anything or create any other accounts.
+AutoWOD runs for free on GitHub's computers. It checks in every couple of hours; when booking is about to open (it learns when from WODBuster), it logs in to WODBuster a few minutes early and books your classes the second the new day opens. It also keeps itself switched on so GitHub doesn't turn it off. You don't need to install anything or create any other accounts.
 
 Developers: see [AGENTS.md](AGENTS.md) for technical details and [CHANGELOG.md](CHANGELOG.md) for what changed in each version.
 

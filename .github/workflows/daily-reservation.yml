@@ -6,9 +6,9 @@ on:
     # GitHub's scheduler is a best-effort queue: these runs start hours late
     # (2-3h in September 2026, 15h+ by December) and some never start. So
     # instead of one alarm, the workflow wakes every two hours (odd minute, off
-    # GitHub's busy :00) and only the run that lands within 5h before
-    # BOOKING_TIME (or up to 10 min after it) carries on; the others stop in
-    # seconds. That run logs in 5 minutes early and books on the second the day
+    # GitHub's busy :00) and only the run that lands within 5h before your gym
+    # opens bookings (learned from WODBuster, see src/gate.ts) or up to 10 min
+    # after carries on; the others stop in seconds. That run logs in 5 minutes early and books on the second the day
     # opens. A run every 2h lands in that 5h window even if GitHub skips one
     # run; two skipped runs in a row can miss that evening's booking.
     - cron: '23 1-23/2 * * *'
@@ -42,11 +42,21 @@ jobs:
         with:
           node-version: 24
 
+      # Holds when your gym opens bookings, learned from WODBuster by earlier
+      # runs. Missing on the very first run (or after 7 days without a booking
+      # run): then the run goes ahead and learns it.
+      - name: 📋 Restore booking state
+        uses: actions/cache/restore@v5
+        with:
+          path: booking-state.json
+          key: booking-state-${{ runner.os }}-${{ github.run_id }}
+          restore-keys: |
+            booking-state-${{ runner.os }}-
+
       # Nothing is installed yet: src/gate.ts runs on plain Node.
       - name: 🗓️ Decide whether to book now
         id: decide
         env:
-          BOOKING_TIME: ${{ vars.BOOKING_TIME }}
           EVENT_NAME: ${{ github.event_name }}
         run: node --no-warnings src/gate.ts
 
@@ -122,10 +132,12 @@ jobs:
         env:
           WAIT_UNTIL: ${{ needs.gate.outputs.wait_until }}
           OPENING_AT: ${{ needs.gate.outputs.opening_at }}
+          EVENT_NAME: ${{ github.event_name }}
           # Names (never values) of settings AutoWOD 3 no longer uses, so the
           # summary can tell you they can be deleted.
           OBSOLETE_SETTINGS: >-
             ${{ vars.AVAILABLE_DAYS && 'AVAILABLE_DAYS' || '' }}
+            ${{ vars.BOOKING_TIME && 'BOOKING_TIME' || '' }}
             ${{ vars.BOOKING_FREQUENCY && 'BOOKING_FREQUENCY' || '' }}
             ${{ vars.BOOKING_WEEKDAY && 'BOOKING_WEEKDAY' || '' }}
             ${{ secrets.TWO_CAPTCHA_API_KEY && 'TWO_CAPTCHA_API_KEY' || '' }}

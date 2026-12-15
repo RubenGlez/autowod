@@ -1,17 +1,28 @@
 import { describe, it, expect } from 'vitest';
 import {
   decide,
+  LEARN_RETRY_MS,
+  LearnedOpening,
+  learnOpening,
   madridEpoch,
   madridParts,
-  normalizeBookingTime,
+  openingTimeFor,
+  readGateState,
 } from '../gate';
 
 // Instants given in UTC; Madrid is UTC+1 in winter, UTC+2 in summer.
 const at = (iso: string) => new Date(iso);
+// What Osadía's countdown teaches: bookings open at 22:30.
+const op = (last: string, byWeekday: Record<string, string> = {}) => ({
+  byWeekday,
+  last,
+  learnedAt: 0,
+});
+const osadia = op('22:30');
 const sched = (
   iso: string,
   extra: Partial<Parameters<typeof decide>[0]> = {}
-) => decide({ now: at(iso), event: 'schedule', ...extra });
+) => decide({ now: at(iso), event: 'schedule', opening: osadia, ...extra });
 
 describe('madridEpoch / madridParts', () => {
   it('resolves winter and summer offsets', () => {
@@ -39,16 +50,6 @@ describe('madridEpoch / madridParts', () => {
   });
 });
 
-describe('normalizeBookingTime', () => {
-  it('pads and validates', () => {
-    expect(normalizeBookingTime('9:05').time).toBe('09:05');
-    expect(normalizeBookingTime(undefined).time).toBe('22:30');
-    const bad = normalizeBookingTime('25:00');
-    expect(bad.time).toBe('22:30');
-    expect(bad.note).toMatch(/Unknown BOOKING_TIME/);
-  });
-});
-
 describe('decide — scheduled runs', () => {
   it('stops straight away when the booking time is more than 5h off', () => {
     const r = sched('2026-12-14T03:53:00Z'); // 04:53 Madrid
@@ -73,11 +74,11 @@ describe('decide — scheduled runs', () => {
     expect(sched('2026-12-14T01:12:00Z').proceed).toBe(false);
   });
   it('handles a booking time just before midnight from the next day', () => {
-    const r = sched('2026-12-14T23:02:00Z', { bookingTime: '23:55' }); // 00:02 Madrid, 7 min late
+    const r = sched('2026-12-14T23:02:00Z', { opening: op('23:55') }); // 00:02 Madrid, 7 min late
     expect(r).toMatchObject({ proceed: true, waitUntil: null });
   });
   it('handles an early booking time whose window starts the evening before', () => {
-    const r = sched('2026-12-14T23:30:00Z', { bookingTime: '03:00' }); // 00:30 Madrid
+    const r = sched('2026-12-14T23:30:00Z', { opening: op('03:00') }); // 00:30 Madrid
     expect(r.proceed).toBe(true);
     expect(r.waitUntil).toBe(Date.parse('2026-12-15T02:00:00Z'));
   });
@@ -96,7 +97,11 @@ describe('decide — scheduled runs', () => {
         slot += 2 * 3600e3
       ) {
         const now = slot + delayMin * 60e3;
-        const r = decide({ now: new Date(now), event: 'schedule' });
+        const r = decide({
+          now: new Date(now),
+          event: 'schedule',
+          opening: osadia,
+        });
         if (!r.proceed) continue;
         if (
           r.waitUntil === window ||
@@ -131,5 +136,118 @@ describe('decide — the opening a run is for', () => {
       openingAt: opening,
     });
     expect(sched('2026-12-14T10:00:00Z').openingAt).toBeNull();
+  });
+});
+
+describe('decide — nothing learned yet', () => {
+  it('goes ahead to learn (and book) on the first scheduled run', () => {
+    const r = sched('2026-12-14T09:00:00Z', { opening: null });
+    expect(r).toMatchObject({
+      proceed: true,
+      waitUntil: null,
+      openingAt: null,
+    });
+    expect(r.notes[0]).toMatch(/doesn't know yet/);
+  });
+  it('tries at most once every 6 hours', () => {
+    const last = Date.parse('2026-12-14T09:00:00Z');
+    const r = (iso: string) =>
+      sched(iso, { opening: null, learnAttemptAt: last }).proceed;
+    expect(r('2026-12-14T11:00:00Z')).toBe(false);
+    expect(r(new Date(last + LEARN_RETRY_MS).toISOString())).toBe(true);
+  });
+  it('ignores an attempt time in the future', () => {
+    const r = sched('2026-12-14T09:00:00Z', {
+      opening: null,
+      learnAttemptAt: Date.parse('2026-12-15T09:00:00Z'),
+    });
+    expect(r.proceed).toBe(true);
+  });
+});
+
+describe('decide — opening times by weekday', () => {
+  it('uses the weekday time when known, else the last one seen', () => {
+    // Saturdays open at 12:00, other days 22:30.
+    const opening = op('22:30', { saturday: '12:00', monday: '22:30' });
+    // Saturday 19 Dec 2026, 09:00 Madrid: within 5h of 12:00.
+    const sat = sched('2026-12-19T08:00:00Z', { opening });
+    expect(sat.waitUntil).toBe(Date.parse('2026-12-19T11:00:00Z'));
+    // Friday 18 Dec, 20:00 Madrid: Friday not seen yet -> last (22:30).
+    const fri = sched('2026-12-18T19:00:00Z', { opening });
+    expect(fri.waitUntil).toBe(Date.parse('2026-12-18T21:30:00Z'));
+    expect(openingTimeFor(opening, 'sunday')).toBe('22:30');
+  });
+});
+
+describe('learnOpening', () => {
+  const now = Date.parse('2026-12-15T09:18:00Z'); // Tuesday 10:18 Madrid
+  it('learns the Madrid time and weekday of the opening, rounded to the minute', () => {
+    // Countdown says 12h 11min 59.6s -> Tuesday 22:29:59.6 Madrid.
+    const opensAt = Date.parse('2026-12-15T21:29:59.600Z');
+    expect(learnOpening(null, opensAt, now)).toEqual({
+      byWeekday: { tuesday: '22:30' },
+      last: '22:30',
+      learnedAt: now,
+    });
+  });
+  it('keeps other weekdays and adds new ones', () => {
+    const prev: LearnedOpening = op('22:30', {
+      tuesday: '22:30',
+      saturday: '12:00',
+    });
+    const wed = learnOpening(prev, Date.parse('2026-12-16T21:30:00Z'), now);
+    expect(wed?.byWeekday).toEqual({
+      tuesday: '22:30',
+      wednesday: '22:30',
+      saturday: '12:00',
+    });
+  });
+  it('moves every weekday that had the old time when the gym changes it', () => {
+    const prev = op('22:30', {
+      monday: '22:30',
+      tuesday: '22:30',
+      saturday: '12:00',
+    });
+    const moved = learnOpening(prev, Date.parse('2026-12-15T20:00:00Z'), now);
+    expect(moved).toMatchObject({
+      last: '21:00',
+      byWeekday: { monday: '21:00', tuesday: '21:00', saturday: '12:00' },
+    });
+  });
+  it('rejects countdowns in the past, absurdly far away or not a number', () => {
+    expect(learnOpening(null, now - 1000, now)).toBeNull();
+    expect(learnOpening(null, now + 30 * 24 * 3600e3, now)).toBeNull();
+    expect(learnOpening(null, NaN, now)).toBeNull();
+  });
+  it('follows summer time', () => {
+    const july = Date.parse('2026-07-14T08:00:00Z');
+    expect(
+      learnOpening(null, Date.parse('2026-07-14T20:30:00Z'), july)?.last
+    ).toBe('22:30');
+  });
+});
+
+describe('readGateState', () => {
+  it('reads the learned opening and the last attempt', () => {
+    const json = JSON.stringify({
+      bookings: {},
+      opening: {
+        byWeekday: { tuesday: '22:30', x: 'bad' },
+        last: '22:30',
+        learnedAt: 5,
+      },
+      learnAttemptAt: 7,
+    });
+    expect(readGateState(json)).toEqual({
+      opening: { byWeekday: { tuesday: '22:30' }, last: '22:30', learnedAt: 5 },
+      learnAttemptAt: 7,
+    });
+  });
+  it('treats a missing, 2.x or broken file as nothing learned', () => {
+    const none = { opening: null, learnAttemptAt: null };
+    expect(readGateState(null)).toEqual(none);
+    expect(readGateState('{"2026-12-16":"booked"}')).toEqual(none);
+    expect(readGateState('{oops')).toEqual(none);
+    expect(readGateState('{"opening":{"last":"25:00"}}')).toEqual(none);
   });
 });

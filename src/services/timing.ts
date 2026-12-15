@@ -6,8 +6,9 @@ export const PREWARM_MS = 5 * 60 * 1000;
 
 // WODBuster tells us how many seconds are left until a day opens
 // (SegundosHastaPublicacion). Trust that over our own clock when the two
-// agree to within this much; otherwise BOOKING_TIME doesn't match the gym's
-// opening time (or it's a test run), and BOOKING_TIME wins.
+// agree to within this much with the opening learned in earlier runs. A
+// countdown that points elsewhere is for another day (WODBuster only counts
+// down to the next day to open), so the learned time wins then.
 export const SYNC_TOLERANCE_MS = 15 * 60 * 1000;
 
 // Start asking whether the day is open this long before the expected second

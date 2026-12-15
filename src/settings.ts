@@ -24,6 +24,7 @@ export const SCAN_DAYS = 21;
 // the names of the ones still set in OBSOLETE_SETTINGS (never their values).
 export const OBSOLETE_SETTINGS = [
   'AVAILABLE_DAYS',
+  'BOOKING_TIME',
   'BOOKING_FREQUENCY',
   'BOOKING_WEEKDAY',
   'TWO_CAPTCHA_API_KEY',
