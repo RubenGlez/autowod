@@ -1,5 +1,6 @@
 import { launch, Page } from 'puppeteer-core';
-import { login } from './services/auth';
+import { EMAIL_INPUT, isLoginPage, login } from './services/auth';
+import { restoreSession, saveSession } from './services/session';
 import {
   goToReservations,
   processReservations,
@@ -115,6 +116,57 @@ async function book(page: Page, opts: BookOptions): Promise<DayResults> {
   }
 }
 
+function onGymSite(url: string): boolean {
+  const { host, pathname } = new URL(url);
+  return (
+    host.endsWith('.wodbuster.com') &&
+    host !== 'www.wodbuster.com' &&
+    !isLoginPage(url) &&
+    !pathname.toLowerCase().startsWith('/account/')
+  );
+}
+
+// Opens the login page. A browser WODBuster still has a session for (cookies
+// restored from the last run) is sent on to the gym's own site instead,
+// through Cloudflare's check. Returns where it ended up.
+async function openLoginPage(
+  page: Page
+): Promise<'login form' | 'logged in' | 'unknown'> {
+  console.log('Opening the login page...');
+  // Don't wait for every script and tracker on the page: the login form is
+  // all we need, and login() waits for it.
+  await page.goto(`${baseUrl}/account/login.aspx`, {
+    waitUntil: 'domcontentloaded',
+  });
+  await waitForChallengeToClear(page);
+  // No helper functions inside: tsx would wrap them in a __name() call
+  // that doesn't exist in the browser.
+  await page
+    .waitForFunction(
+      (input: string) =>
+        !!(document.querySelector(input) as HTMLElement | null)?.offsetParent ||
+        (location.host.endsWith('.wodbuster.com') &&
+          location.host !== 'www.wodbuster.com' &&
+          !location.pathname.toLowerCase().startsWith('/account/')),
+      { timeout: 20000, polling: 500 },
+      EMAIL_INPUT
+    )
+    .catch(() => {});
+  if (isLoginPage(page.url())) return 'login form';
+  if (onGymSite(page.url())) return 'logged in';
+  return 'unknown';
+}
+
+// Forgets the restored cookies and logs in from scratch, exactly as before
+// AutoWOD remembered its browser.
+async function freshLogin(page: Page): Promise<void> {
+  const browser = page.browser();
+  await browser.deleteCookie(...(await browser.cookies())).catch(() => {});
+  if ((await openLoginPage(page)) === 'logged in') return;
+  console.log('Logging in...');
+  await login(page, email, password);
+}
+
 async function main() {
   validateConfig();
 
@@ -172,6 +224,7 @@ async function main() {
     ],
   });
 
+  let loggedIn = false;
   try {
     console.log('Creating new page...');
     const page = await browser.newPage();
@@ -187,17 +240,41 @@ async function main() {
       await page.setExtraHTTPHeaders({ 'Accept-Language': 'es-ES,es;q=0.9' });
     }
 
-    const loginUrl = `${baseUrl}/account/login.aspx`;
-
-    // Don't wait for every script and tracker on the page: the login form is
-    // all we need, and login() waits for it.
-    console.log('Opening the login page...');
-    await page.goto(loginUrl, { waitUntil: 'domcontentloaded' });
-    await waitForChallengeToClear(page);
-
-    console.log('Logging in...');
-    await login(page, email, password);
-    await ensureApiAccess(page);
+    // The previous run's WODBuster cookies, if any: with them WODBuster
+    // recognises this browser (no "new login" email), and if the session is
+    // still good there's no login at all.
+    const restored = await restoreSession(browser, email, password);
+    const landed = await openLoginPage(page);
+    const where = new URL(page.url());
+    if (landed === 'logged in') {
+      console.log(
+        `🔐 Still logged in from the last run — skipping login (at ${where.host}${where.pathname})`
+      );
+      try {
+        await ensureApiAccess(page);
+      } catch (error) {
+        // The remembered session looked fine but the booking API disagrees.
+        console.log(
+          '🔑 The remembered session did not work (' +
+            (error instanceof Error ? error.message : String(error)) +
+            ') — logging in from scratch.'
+        );
+        await freshLogin(page);
+        await ensureApiAccess(page);
+      }
+    } else if (landed === 'unknown' && restored > 0) {
+      console.log(
+        `🔑 Unexpected page with the remembered browser (at ${where.host}${where.pathname}) — logging in from scratch.`
+      );
+      await freshLogin(page);
+      await ensureApiAccess(page);
+    } else {
+      console.log('Logging in...');
+      await login(page, email, password);
+      await ensureApiAccess(page);
+    }
+    loggedIn = true;
+    await saveSession(browser, email, password);
 
     const first = waitUntil
       ? await waitForOpening(page, reservationsPreferences, {
@@ -220,6 +297,8 @@ async function main() {
     );
     process.exitCode = 1;
   } finally {
+    // Again after booking, in case WODBuster refreshed a cookie meanwhile.
+    if (loggedIn) await saveSession(browser, email, password);
     await browser.close();
     stopDisplay?.();
     console.log('Script finished');

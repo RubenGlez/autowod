@@ -178,6 +178,10 @@ You can also book the week by hand whenever you want, from **Actions → Daily R
 **"Could not find Chrome" error**
 - Sync your copy with the latest version. Don't change the workflow file
 
+**Does WODBuster email me about a new login every day?**
+- It shouldn't. AutoWOD remembers its browser between runs, so WODBuster recognises it instead of emailing you about a "nuevo inicio de sesión" every day. There's nothing to configure. You may still get the email now and then, for example the first time after an update or after you change your password
+- What it remembers is locked with your password, so nobody else can use it
+
 **The wrong class was booked when several classes start at the same time**
 - Add the class name: `MONDAY=18:00|CrossFit`. Capital letters don't matter
 

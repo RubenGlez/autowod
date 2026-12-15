@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The login page no longer waits for every script on it to finish loading.
 
 ### Added
+- AutoWOD remembers its browser between runs, so WODBuster stops emailing you about a new login ("nuevo inicio de sesión") every day. After logging in it keeps WODBuster's cookies (not Cloudflare's) in `wodbuster-session.enc`, encrypted with a key derived from your `PASSWORD` and `EMAIL`, and the workflow carries the file to the next run through the Actions cache. The next run restores them and skips the login if the session is still valid. Nothing to configure; if the file can't be read (e.g. you changed your password) AutoWOD just logs in as before.
 - The schedule keeps itself switched on: each run re-enables the workflow through GitHub's API, so GitHub's 60-day inactivity rule doesn't switch it off in your fork.
 - Manual runs have an optional *booking time* field, used together with *Wait for BOOKING_TIME* (mainly for testing).
 - AutoWOD drives the Google Chrome that GitHub's Ubuntu machines already have, through `puppeteer-core`, instead of downloading Puppeteer's own Chrome (and a headless shell nobody used) on every run. It downloads Chrome stable only if none is installed. The *Install Chrome for Puppeteer* step is gone.
