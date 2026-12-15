@@ -1,3 +1,4 @@
+import { appendFileSync } from 'fs';
 import { launch, Page } from 'puppeteer-core';
 import { EMAIL_INPUT, isLoginPage, login } from './services/auth';
 import { restoreSession, saveSession } from './services/session';
@@ -22,9 +23,8 @@ import {
 import { startVirtualDisplay } from './services/display';
 import { resolveChrome } from './services/browser';
 import {
-  allDatesCovered,
-  getUpcomingBookableDates,
-  isDateCovered,
+  alreadyCheckedAfter,
+  coveredDates,
   loadState,
   saveState,
   updateState,
@@ -35,29 +35,27 @@ import {
   email,
   password,
   reservationsPreferences,
+  settings,
 } from './config';
+import { describeSettings } from './settings';
 import { ReservationResult } from './types';
 
-function validateConfig() {
-  const missing: string[] = [];
-  if (!email) missing.push('EMAIL');
-  if (!password) missing.push('PASSWORD');
-
-  if (missing.length > 0) {
-    console.error(
-      `❌ Missing required secrets: ${missing.join(', ')}\n` +
-        `Go to your repository Settings → Secrets and variables → Actions and add them.`
-    );
-    process.exit(1);
-  }
-
-  const hasAnyDay = Object.values(reservationsPreferences).some(v => v);
-  if (!hasAnyDay) {
-    console.warn(
-      `⚠️ No days configured — set at least one of MONDAY…SUNDAY in your repository variables ` +
-        `(Settings → Secrets and variables → Actions → Variables tab).`
+// Shows the settings as AutoWOD understood them (log and job summary), and
+// stops the run — red — when one can't be used.
+function checkSettings(): boolean {
+  const block = describeSettings(settings);
+  console.log(block);
+  const summary = process.env.GITHUB_STEP_SUMMARY;
+  if (summary) appendFileSync(summary, block + '\n');
+  for (const name of settings.obsolete) {
+    console.log(
+      '⚠️ ' + name + ' is no longer used by AutoWOD 3 — you can delete it.'
     );
   }
+  if (settings.errors.length === 0) return true;
+  for (const e of settings.errors) console.error('❌ ' + e);
+  process.exitCode = 1;
+  return false;
 }
 
 type DayResults = Array<{ weekDay: string; result: ReservationResult }>;
@@ -168,17 +166,19 @@ async function freshLogin(page: Page): Promise<void> {
 }
 
 async function main() {
-  validateConfig();
+  if (!checkSettings()) return;
 
   const state = loadState();
-  const upcomingDates = getUpcomingBookableDates();
-  if (allDatesCovered(state, upcomingDates)) {
+  const openingAt = parseWaitUntil(process.env.OPENING_AT);
+  if (alreadyCheckedAfter(state, openingAt)) {
     console.log(
-      `✅ All upcoming sessions already handled (${upcomingDates.join(', ')}) — skipping run.`
+      '✅ An earlier run already went through the classes after ' +
+        madridClock(openingAt as number) +
+        ' (Spain time) — nothing left to do.'
     );
     return;
   }
-  const covered = new Set(upcomingDates.filter(d => isDateCovered(state, d)));
+  const covered = coveredDates(state);
 
   // A scheduled run arrives up to 5h early: sleep (no browser yet) until a
   // few minutes before the booking time, then log in and get past Cloudflare

@@ -1,6 +1,6 @@
 {
   "name": "autowod",
-  "version": "2.2.0",
+  "version": "3.0.0",
   "description": "An automated reservation system for WODBuster workout sessions using Puppeteer",
   "scripts": {
     "start": "tsx src/index.ts",

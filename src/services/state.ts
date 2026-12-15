@@ -3,55 +3,62 @@ import {
   BookingState,
   ReservationResult,
   TerminalBookingStatus,
-  WeekDay,
 } from '../types';
-import { availableDays, reservationsPreferences } from '../config';
 import { gymToday } from './date';
 
-const STATE_FILE = 'booking-state.json';
+// Kept between runs with actions/cache (see daily-reservation.yml).
+export const STATE_FILE = 'booking-state.json';
 
-export function loadState(): BookingState {
-  if (!existsSync(STATE_FILE)) return {};
+export interface StateFile {
+  // Days already dealt with (booked, waitlisted…), so later runs skip them.
+  bookings: BookingState;
+  // When a run last finished going through the classes (epoch ms). A queued
+  // run for the same opening finds it later than the opening and stops.
+  checkedAfter?: number;
+}
+
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+function onlyDates(value: unknown): BookingState {
+  if (!value || typeof value !== 'object') return {};
+  return Object.fromEntries(
+    Object.entries(value as Record<string, unknown>).filter(
+      ([k, v]) => ISO_DATE.test(k) && typeof v === 'string'
+    )
+  ) as BookingState;
+}
+
+// Reads the state file; 2.x saved just the bookings map, which still loads.
+export function parseState(json: string): StateFile {
   try {
-    return JSON.parse(readFileSync(STATE_FILE, 'utf-8'));
+    const raw = JSON.parse(json);
+    if (raw && typeof raw === 'object' && 'bookings' in raw) {
+      return {
+        bookings: onlyDates(raw.bookings),
+        checkedAfter:
+          typeof raw.checkedAfter === 'number' ? raw.checkedAfter : undefined,
+      };
+    }
+    return { bookings: onlyDates(raw) };
   } catch {
-    return {};
+    return { bookings: {} };
   }
 }
 
-export function saveState(state: BookingState): void {
+export function loadState(): StateFile {
+  if (!existsSync(STATE_FILE)) return { bookings: {} };
+  return parseState(readFileSync(STATE_FILE, 'utf-8'));
+}
+
+export function saveState(state: StateFile): void {
   writeFileSync(STATE_FILE, JSON.stringify(state, null, 2));
 }
 
-function pruneOldDates(state: BookingState): BookingState {
+function pruneOldDates(bookings: BookingState): BookingState {
   const today = gymToday();
   return Object.fromEntries(
-    Object.entries(state).filter(([date]) => new Date(date) >= today)
+    Object.entries(bookings).filter(([date]) => new Date(date) >= today)
   );
-}
-
-export function getUpcomingBookableDates(): string[] {
-  const weekDayNames = [
-    'sunday',
-    'monday',
-    'tuesday',
-    'wednesday',
-    'thursday',
-    'friday',
-    'saturday',
-  ];
-  const dates: string[] = [];
-
-  for (let i = 0; i < availableDays; i++) {
-    const d = gymToday();
-    d.setUTCDate(d.getUTCDate() + i);
-    const weekDay = weekDayNames[d.getUTCDay()] as WeekDay;
-    if (reservationsPreferences[weekDay]) {
-      dates.push(d.toISOString().split('T')[0]);
-    }
-  }
-
-  return dates;
 }
 
 const TERMINAL: TerminalBookingStatus[] = [
@@ -61,15 +68,27 @@ const TERMINAL: TerminalBookingStatus[] = [
   'different-time',
 ];
 
-export function isDateCovered(state: BookingState, date: string): boolean {
-  return TERMINAL.includes(state[date]);
+export function isDateCovered(bookings: BookingState, date: string): boolean {
+  return TERMINAL.includes(bookings[date]);
 }
 
-export function allDatesCovered(
-  state: BookingState,
-  dates: string[]
+export function coveredDates(state: StateFile): Set<string> {
+  return new Set(
+    Object.keys(state.bookings).filter(d => isDateCovered(state.bookings, d))
+  );
+}
+
+// True when an earlier run already went through the classes after this
+// opening (epoch ms) — e.g. a second scheduled run queued behind it.
+export function alreadyCheckedAfter(
+  state: StateFile,
+  openingAt: number | null
 ): boolean {
-  return dates.length > 0 && dates.every(d => isDateCovered(state, d));
+  return (
+    openingAt !== null &&
+    state.checkedAfter !== undefined &&
+    state.checkedAfter >= openingAt
+  );
 }
 
 export function terminalStatusFromResult(
@@ -86,14 +105,15 @@ export function terminalStatusFromResult(
 }
 
 export function updateState(
-  current: BookingState,
-  dayResults: Array<{ date?: string; result: ReservationResult }>
-): BookingState {
-  const next = pruneOldDates(current);
+  current: StateFile,
+  dayResults: Array<{ date?: string; result: ReservationResult }>,
+  checkedAt: number = Date.now()
+): StateFile {
+  const bookings = pruneOldDates(current.bookings);
   for (const { date, result } of dayResults) {
     if (!date) continue;
     const status = terminalStatusFromResult(result);
-    if (status) next[date] = status;
+    if (status) bookings[date] = status;
   }
-  return next;
+  return { ...current, bookings, checkedAfter: checkedAt };
 }

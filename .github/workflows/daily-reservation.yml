@@ -13,24 +13,9 @@ on:
     # run; two skipped runs in a row can miss that evening's booking.
     - cron: '23 1-23/2 * * *'
 
-  # Run it manually from the Actions tab whenever you need to.
-  # Useful when your gym opens the whole week at once — trigger once and
-  # set "Days to book ahead" to the number of days you want to cover.
+  # "Run workflow" in the Actions tab books whatever is open right now —
+  # the way to try your settings.
   workflow_dispatch:
-    inputs:
-      available_days:
-        description: 'Days to book ahead (leave empty to use the AVAILABLE_DAYS variable)'
-        required: false
-        default: ''
-      wait_for_window:
-        description: 'Wait for BOOKING_TIME and book on the second (must be within 5h) instead of booking right away'
-        type: boolean
-        required: false
-        default: false
-      booking_time:
-        description: 'Only with "wait": booking time for this run, HH:MM Spain time (leave empty to use BOOKING_TIME)'
-        required: false
-        default: ''
 
 permissions:
   contents: read
@@ -47,6 +32,7 @@ jobs:
     outputs:
       proceed: ${{ steps.decide.outputs.proceed }}
       wait_until: ${{ steps.decide.outputs.wait_until }}
+      opening_at: ${{ steps.decide.outputs.opening_at }}
     steps:
       - name: 📥 Get latest code
         uses: actions/checkout@v6
@@ -60,11 +46,8 @@ jobs:
       - name: 🗓️ Decide whether to book now
         id: decide
         env:
-          BOOKING_FREQUENCY: ${{ vars.BOOKING_FREQUENCY }}
-          BOOKING_WEEKDAY: ${{ vars.BOOKING_WEEKDAY }}
-          BOOKING_TIME: ${{ inputs.booking_time || vars.BOOKING_TIME }}
+          BOOKING_TIME: ${{ vars.BOOKING_TIME }}
           EVENT_NAME: ${{ github.event_name }}
-          WAIT_FOR_WINDOW: ${{ inputs.wait_for_window && 'true' || 'false' }}
         run: node --no-warnings src/gate.ts
 
       # GitHub switches off scheduled workflows in a public repository after
@@ -138,6 +121,14 @@ jobs:
       - name: 🎯 Run booking script
         env:
           WAIT_UNTIL: ${{ needs.gate.outputs.wait_until }}
+          OPENING_AT: ${{ needs.gate.outputs.opening_at }}
+          # Names (never values) of settings AutoWOD 3 no longer uses, so the
+          # summary can tell you they can be deleted.
+          OBSOLETE_SETTINGS: >-
+            ${{ vars.AVAILABLE_DAYS && 'AVAILABLE_DAYS' || '' }}
+            ${{ vars.BOOKING_FREQUENCY && 'BOOKING_FREQUENCY' || '' }}
+            ${{ vars.BOOKING_WEEKDAY && 'BOOKING_WEEKDAY' || '' }}
+            ${{ secrets.TWO_CAPTCHA_API_KEY && 'TWO_CAPTCHA_API_KEY' || '' }}
 
           # Secrets (sensitive — set in Settings → Secrets and variables → Actions → Secrets tab)
           EMAIL: ${{ secrets.EMAIL }}
@@ -151,7 +142,6 @@ jobs:
           FRIDAY: ${{ vars.FRIDAY }}
           SATURDAY: ${{ vars.SATURDAY }}
           SUNDAY: ${{ vars.SUNDAY }}
-          AVAILABLE_DAYS: ${{ inputs.available_days || vars.AVAILABLE_DAYS }}
         run: pnpm start
 
       - name: 💾 Save booking state

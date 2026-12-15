@@ -85,36 +85,6 @@ describe('decide — scheduled runs', () => {
     const r = sched('2026-07-14T19:00:00Z'); // 21:00 Madrid (UTC+2)
     expect(r.waitUntil).toBe(Date.parse('2026-07-14T20:30:00Z'));
   });
-  it('weekly mode gates on the day the booking lands on', () => {
-    // Sunday 13 Dec 2026, 20:00 Madrid
-    expect(
-      sched('2026-12-13T19:00:00Z', { frequency: 'weekly', weekday: 'sunday' })
-        .proceed
-    ).toBe(true);
-    expect(
-      sched('2026-12-14T19:00:00Z', { frequency: 'weekly', weekday: 'sunday' })
-        .proceed
-    ).toBe(false);
-    // 23:55 booking reached from 00:02 Monday is still Sunday's window
-    expect(
-      sched('2026-12-13T23:02:00Z', {
-        frequency: 'weekly',
-        weekday: 'sunday',
-        bookingTime: '23:55',
-      }).proceed
-    ).toBe(true);
-  });
-  it('falls back to daily on an unknown weekday or frequency', () => {
-    const r = sched('2026-12-14T19:00:00Z', {
-      frequency: 'weekly',
-      weekday: 'funday',
-    });
-    expect(r.proceed).toBe(true);
-    expect(r.notes[0]).toMatch(/Unknown BOOKING_WEEKDAY/);
-    expect(
-      sched('2026-12-14T19:00:00Z', { frequency: 'hourly' }).notes[0]
-    ).toMatch(/Unknown BOOKING_FREQUENCY/);
-  });
   it('with a run every two hours, at least two land in the window whatever the GitHub delay', () => {
     const window = Date.parse('2026-12-14T21:30:00Z');
     for (let delayMin = 0; delayMin < 24 * 60; delayMin += 7) {
@@ -140,29 +110,26 @@ describe('decide — scheduled runs', () => {
 });
 
 describe('decide — manual runs', () => {
-  it('books right away by default, even in weekly mode', () => {
-    const r = decide({
-      now: at('2026-12-14T09:00:00Z'),
-      event: 'workflow_dispatch',
-      frequency: 'weekly',
-      weekday: 'sunday',
-    });
-    expect(r).toMatchObject({ proceed: true, waitUntil: null });
+  it('always books right away', () => {
+    for (const iso of ['2026-12-14T09:00:00Z', '2026-12-14T21:00:00Z']) {
+      const r = decide({ now: at(iso), event: 'workflow_dispatch' });
+      expect(r).toMatchObject({
+        proceed: true,
+        waitUntil: null,
+        openingAt: null,
+      });
+    }
   });
-  it('can wait for the booking time when asked', () => {
-    const r = decide({
-      now: at('2026-12-14T17:00:00Z'),
-      event: 'workflow_dispatch',
-      waitForWindow: true,
+});
+
+describe('decide — the opening a run is for', () => {
+  it('reports it before and just after the opening', () => {
+    const opening = Date.parse('2026-12-14T21:30:00Z');
+    expect(sched('2026-12-14T19:00:00Z').openingAt).toBe(opening);
+    expect(sched('2026-12-14T21:35:00Z')).toMatchObject({
+      waitUntil: null,
+      openingAt: opening,
     });
-    expect(r.waitUntil).toBe(Date.parse('2026-12-14T21:30:00Z'));
-  });
-  it('refuses a wait longer than one job can last', () => {
-    const r = decide({
-      now: at('2026-12-14T09:00:00Z'),
-      event: 'workflow_dispatch',
-      waitForWindow: true,
-    });
-    expect(r.proceed).toBe(false);
+    expect(sched('2026-12-14T10:00:00Z').openingAt).toBeNull();
   });
 });

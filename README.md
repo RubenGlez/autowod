@@ -51,23 +51,13 @@ Secrets are stored encrypted. Nobody can read them back, not even you.
 | `MONDAY` | `18:00` | Book the 18:00 class every Monday |
 | `TUESDAY` | `18:00` | Book the 18:00 class every Tuesday |
 | `WEDNESDAY` | `19:30` | Book the 19:30 class every Wednesday |
-| `THURSDAY` | `18:00` | |
-| `FRIDAY` | `18:00` | |
-| `SATURDAY` | `10:00` | |
-| `SUNDAY` | `10:00` | |
+| `THURSDAY` … `SUNDAY` | | Same idea |
 
-- Write the time in 24-hour format: `18:00`, not `6:00 PM`
+- Use the 24-hour clock: `18:00` (`18.00`, `18h00` or just `18` work too), not `6:00 PM`
 - Skip the days you don't want to book
-- **Two classes at the same time?** Add the class name after a `|`, for example `18:00|CrossFit`
+- **Two classes at the same time?** Add the class name after a `|`, for example `18:00|CrossFit`. If that class isn't on that day, AutoWOD books nothing and tells you
 
-**Optional variables** (you don't need them unless they apply to you):
-
-| Name | Default if not set | What it does |
-|------|--------------------|--------------|
-| `AVAILABLE_DAYS` | `7` | How many days ahead AutoWOD looks for classes to book |
-| `BOOKING_TIME` | `22:30` | The time your gym opens bookings, Spain time, as `HH:MM` |
-| `BOOKING_FREQUENCY` | `daily` | `weekly` if your gym opens the whole week at once (see [below](#my-gym-opens-the-whole-week-on-one-day)) |
-| `BOOKING_WEEKDAY` | `sunday` | The day your gym opens the week, only used with `BOOKING_FREQUENCY` = `weekly` |
+**Only if your gym doesn't open bookings at 22:30 (Spain time):** add a variable `BOOKING_TIME` with your gym's time, for example `21:00`.
 
 ### 5. Done! Check that it works
 
@@ -76,10 +66,10 @@ From now on AutoWOD books by itself every evening when your gym opens bookings (
 If you want to check your setup today instead of waiting for tonight:
 
 1. Go to **Actions → Daily Reservation**
-2. Click **Run workflow** on the right and then **Run workflow** again, leaving the fields as they are
+2. Click **Run workflow** on the right and then the green **Run workflow** button
 3. Wait a minute or two and look at the result (see the next section)
 
-A manual run books straight away, so it can only book classes that are already open. That's fine for a test: if the summary shows your days as booked, already booked, on the waiting list, or "slot not found" because the day isn't open yet, your login and settings are working.
+A manual run books straight away, so it can only book classes that are already open. That's fine for a test: the run page shows **Your settings** as AutoWOD understood them, and if your days show as booked, already booked, on the waiting list or "not open yet", everything works. If a setting is wrong, the run turns red and says exactly what to fix.
 
 ---
 
@@ -88,7 +78,7 @@ A manual run books straight away, so it can only book classes that are already o
 1. Open the **Actions** tab in your copy
 2. You'll see many short runs of **AutoWOD**. That's normal: most of them just check the time and stop
 3. Open the latest run that has a **Book Workout Session** job
-4. Look at the **AutoWOD Booking Results** table at the bottom of the run page. It shows, for each day, the time and what happened:
+4. At the bottom of the run page you'll see **Your settings** and the **AutoWOD booking results**. Anything you need to fix is listed under **Needs your attention**. The results show, for each day, what happened:
 
 | Status | Meaning |
 |--------|---------|
@@ -98,8 +88,8 @@ A manual run books straight away, so it can only book classes that are already o
 | ℹ️ Already waitlisted | You were already on that class's waiting list |
 | ⚠️ Booked at a different time | You already have a class that day, but at another time |
 | ❌ Class already finished | That class has already taken place |
-| 🔍 Slot not found | No class at that time was found (the day may not be open yet, or the time is wrong) |
-| ⏭️ Skipped | You didn't set a time for that day |
+| 🔒 Not open yet | Booking for that day hasn't opened yet; a later run will book it |
+| ⚠️ Not booked — see below | No class at that time, or no class with that name: the reason is under **Needs your attention** |
 
 You can also check your bookings directly on WODBuster.
 
@@ -109,7 +99,7 @@ You can also check your bookings directly on WODBuster.
 
 Go to **Settings → Secrets and variables → Actions → Variables**, click the day you want to change (for example `MONDAY`), change the value and click **Update variable**. To stop booking a day, delete its variable. To add a day, create its variable. The next run uses the new values.
 
-If your gym opens bookings at a different time, set `BOOKING_TIME` (for example `21:00`). You never have to change anything for summer or winter time.
+You never have to change anything for summer or winter time.
 
 ---
 
@@ -125,6 +115,17 @@ Your login and class times are stored in your settings, so syncing never touches
 
 ---
 
+## Upgrading from 2.x
+
+AutoWOD 3 is simpler: it looks ahead by itself and needs only your login and your class times.
+
+- **Sync your copy** as above
+- **Delete the old settings** `AVAILABLE_DAYS`, `BOOKING_FREQUENCY`, `BOOKING_WEEKDAY` and the `TWO_CAPTCHA_API_KEY` secret if you have them. They're ignored, and each run's summary reminds you while they're still there
+- **Gyms that open the whole week at once** need nothing special any more
+- **Did you ever edit the workflow file** (`.github/workflows/daily-reservation.yml`), for example to change the schedule? Then **Sync fork** can't update it and you keep the old schedule. Click **Sync fork** and choose **Discard commits** (this throws away your own edits and makes your copy identical to AutoWOD; your secrets and variables stay), or delete your copy and fork it again (then add your secrets and variables again)
+
+---
+
 ## Stopping or pausing AutoWOD
 
 - **Pause it:** go to **Actions → Daily Reservation**, click the **⋯** menu and choose **Disable workflow**. To start again, choose **Enable workflow** in the same place
@@ -134,29 +135,13 @@ If you pause it while a run is already in progress, that run may switch it back 
 
 ---
 
-## My gym opens the whole week on one day
-
-Some gyms open the full week's schedule at once, for example every Sunday. If yours does, add these variables:
-
-| Name | Value example |
-|------|---------------|
-| `BOOKING_FREQUENCY` | `weekly` |
-| `BOOKING_WEEKDAY` | `sunday` |
-| `AVAILABLE_DAYS` | `7` |
-
-AutoWOD will then only book on that day of the week.
-
-You can also book the week by hand whenever you want, from **Actions → Daily Reservation → Run workflow**. In **Days to book ahead** you can type how many days to cover (for example `7`).
-
----
-
 ## Questions and problems
 
 **No booking happened last night**
 - Open the latest run with a **Book Workout Session** job in the **Actions** tab and read the results table
 - If the run has a red ✗, the most common cause is a wrong `EMAIL` or `PASSWORD`. Delete the secret and add it again carefully
-- If all days say **Skipped**, you haven't added any day variables yet (step 4)
-- If a day says **Slot not found**, check that the time is written exactly as the gym shows it, and add the class name if several classes start at the same time (`18:00|CrossFit`)
+- If a setting is wrong, the run is red and **Your settings** says what to fix
+- If a day is under **Needs your attention**, check the time (and class name) against your gym's timetable
 - Make sure your copy is up to date (see *Keeping your copy up to date*)
 
 **I see lots of short runs every day. Is something wrong?**
@@ -169,9 +154,6 @@ You can also book the week by hand whenever you want, from **Actions → Daily R
 - GitHub switches off scheduled workflows in copies that have had no activity for 60 days. AutoWOD now keeps itself switched on, so you don't need to do anything
 - If it was switched off before you updated, go to **Actions → Daily Reservation** and click **Enable workflow** once, then sync your copy
 
-**There's a `TWO_CAPTCHA_API_KEY` secret in my copy**
-- It's no longer used. You can delete it
-
 **A run mentions a Cloudflare security check ("Un momento… Verificación de seguridad en curso")**
 - That's normal: WODBuster shows this check and AutoWOD gets past it by itself. If a run fails with `Cloudflare security check did not clear`, sync your copy and [open an issue](https://github.com/RubenGlez/autowod/issues) if it keeps happening
 
@@ -182,8 +164,11 @@ You can also book the week by hand whenever you want, from **Actions → Daily R
 - It shouldn't. AutoWOD remembers its browser between runs, so WODBuster recognises it instead of emailing you about a "nuevo inicio de sesión" every day. There's nothing to configure. You may still get the email now and then, for example the first time after an update or after you change your password
 - What it remembers is locked with your password, so nobody else can use it
 
+**My gym opens the whole week at once**
+- Nothing to do: AutoWOD books every day that is open, however far ahead
+
 **The wrong class was booked when several classes start at the same time**
-- Add the class name: `MONDAY=18:00|CrossFit`. Capital letters don't matter
+- Add the class name: `MONDAY` = `18:00|CrossFit`. Capital letters and accents don't matter
 
 ---
 

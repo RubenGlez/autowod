@@ -1,14 +1,15 @@
 import { Page } from 'puppeteer-core';
 import {
   ButtonText,
+  DayPreference,
   ReservationPreferences,
   ReservationResult,
   WeekDay,
 } from '../types';
-import { availableDays } from '../config';
+import { SCAN_DAYS } from '../settings';
 import { gymToday } from './date';
 import { ChallengeError } from './cloudflare';
-import { goToReservations, parsePreferenceValue } from './reservation';
+import { goToReservations } from './reservation';
 import {
   POLL_EVERY_MS,
   POLL_FOR_MS,
@@ -127,28 +128,31 @@ export function stateToButton(rawState: string): ButtonText | null {
   }
 }
 
+// Lower-case, no accents, single spaces: "Halterofilia " ~ "halterofília".
+export function looseText(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+// The class to book at the chosen time. With a class name, only a class
+// whose name contains it: never another class instead (a typo used to book
+// whatever came first at that time). `others` lists what is on at that time.
 export function pickClass(
   classes: ApiClass[],
   time: string,
   className: string | null
-): { match: ApiClass | null; note?: string } {
+): { match: ApiClass | null; others: string[] } {
   const atTime = classes.filter(c => c.start === normalizeTime(time));
-  if (atTime.length === 0) return { match: null };
-  if (!className) return { match: atTime[0] };
-  const wanted = className.toLowerCase();
-  const named = atTime.find(c => c.name.toLowerCase().includes(wanted));
-  if (named) return { match: named };
-  return {
-    match: atTime[0],
-    note:
-      '⚠️ Class "' +
-      className +
-      '" not found at ' +
-      time +
-      ' — using "' +
-      atTime[0].name +
-      '"',
-  };
+  const others = atTime.map(c => c.name);
+  if (atTime.length === 0) return { match: null, others };
+  if (!className) return { match: atTime[0], others };
+  const wanted = looseText(className);
+  const named = atTime.find(c => looseText(c.name).includes(wanted));
+  return { match: named ?? null, others };
 }
 
 const WEEKDAYS: WeekDay[] = [
@@ -255,25 +259,13 @@ export async function bookDayViaApi(
   page: Page,
   origin: string,
   day: Date,
-  preference: string | null,
+  preference: DayPreference,
   prefetched?: WireDay
 ): Promise<{ result: ReservationResult; open: boolean }> {
   const weekDay = WEEKDAYS[day.getUTCDay()];
   const date = day.toISOString().split('T')[0];
-  const { time, className } = parsePreferenceValue(preference);
+  const { time, className } = preference;
   const label = weekDay.charAt(0).toUpperCase() + weekDay.slice(1) + ' ' + date;
-
-  if (!time) {
-    return {
-      result: {
-        success: false,
-        message: '📅 No time scheduled for ' + weekDay + 's',
-        weekDay,
-        date,
-      },
-      open: true,
-    };
-  }
 
   const ticks = Math.floor(day.getTime() / 1000);
   const schedule = prefetched ?? (await loadDay(page, origin, day));
@@ -281,6 +273,14 @@ export async function bookDayViaApi(
 
   if (classes.length === 0) {
     const opensIn = schedule.SegundosHastaPublicacion ?? 0;
+    console.log(
+      '🕒 WODBuster for ' +
+        date +
+        ': SegundosHastaPublicacion=' +
+        JSON.stringify(schedule.SegundosHastaPublicacion) +
+        ', PrimeraHoraPublicacion=' +
+        JSON.stringify(schedule.PrimeraHoraPublicacion)
+    );
     return {
       result: {
         success: false,
@@ -299,19 +299,40 @@ export async function bookDayViaApi(
     };
   }
 
-  const { match, note } = pickClass(classes, time, className);
-  if (note) console.log(note);
+  const { match, others } = pickClass(classes, time, className);
   if (!match) {
     const there = classes
       .map(c => c.start + ' ' + c.name + ' (' + c.rawState + ')')
       .join(', ');
+    const problem =
+      others.length > 0
+        ? 'No "' +
+          className +
+          '" class at ' +
+          time +
+          ' on ' +
+          label +
+          ' — at ' +
+          time +
+          ' there is: ' +
+          others.join(', ') +
+          '. Nothing was booked: fix the class name in ' +
+          weekDay.toUpperCase() +
+          ', or leave just the time.'
+        : 'No class at ' +
+          time +
+          ' on ' +
+          label +
+          '. Nothing was booked. That day has: ' +
+          there;
     return {
       result: {
         success: false,
-        message:
-          '🔍 No class at ' + time + ' on ' + label + ' — the day has ' + there,
+        message: '🔍 ' + problem,
         weekDay,
+        date,
         time,
+        problem,
       },
       open: true,
     };
@@ -365,12 +386,9 @@ export async function bookDayViaApi(
       result.state = 'Borrar';
       result.message = 'ℹ️ ' + what + " - You're already booked";
     } else {
-      result.message =
-        '❌ ' +
-        what +
-        places +
-        ' - WODBuster refused: ' +
-        (msg || 'no reason given');
+      result.problem =
+        what + places + ' — WODBuster refused: ' + (msg || 'no reason given');
+      result.message = '❌ ' + result.problem;
     }
     return { result, open: true };
   }
@@ -390,13 +408,13 @@ export async function bookDayViaApi(
       result.message = 'ℹ️ ' + what + " - You're already on the waiting list";
       break;
     default:
-      result.message =
-        '⚠️ ' +
+      result.problem =
         what +
         places +
-        ' - Unrecognised state "' +
+        ' — unrecognised state "' +
         match.rawState +
-        '" — not booked';
+        '", not booked';
+      result.message = '⚠️ ' + result.problem;
   }
   return { result, open: true };
 }
@@ -419,7 +437,7 @@ function isoDate(day: Date): string {
 
 function windowDays(): Array<{ day: Date; date: string; weekDay: WeekDay }> {
   const days = [];
-  for (let i = 0; i < availableDays; i++) {
+  for (let i = 0; i < SCAN_DAYS; i++) {
     const day = gymToday();
     day.setUTCDate(day.getUTCDate() + i);
     days.push({ day, date: isoDate(day), weekDay: WEEKDAYS[day.getUTCDay()] });
@@ -629,15 +647,18 @@ export async function bookViaApi(
   }
 
   let stopped = false;
+  // Only the chosen days, up to the first one that isn't open yet.
   for (const d of orderDates(windowDays(), firstDate)) {
     const isFirst = d.date === firstDate;
+    const preference = preferences[d.weekDay];
+    if (!preference) continue;
     if (stopped && !isFirst) continue;
-    if (preferences[d.weekDay] && covered.has(d.date)) continue;
+    if (covered.has(d.date)) continue;
     const { result, open } = await bookDayViaApi(
       page,
       origin,
       d.day,
-      preferences[d.weekDay],
+      preference,
       isFirst ? opts.first?.schedule : undefined
     );
     dayResults.push({ weekDay: d.weekDay, result });
