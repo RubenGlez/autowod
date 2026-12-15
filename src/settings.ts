@@ -74,6 +74,7 @@ export interface Settings {
   email: string;
   password: string;
   days: ReservationPreferences;
+  invalid: Partial<Record<WeekDay, string>>; // day values it couldn't read
   errors: string[]; // the run can't go on: fails red
   obsolete: string[]; // old settings still set: a warning only
 }
@@ -98,14 +99,17 @@ export function loadSettings(env: Env): Settings {
     );
 
   const days = {} as ReservationPreferences;
+  const invalid: Partial<Record<WeekDay, string>> = {};
   for (const day of WEEK) {
     const name = day.toUpperCase();
     const raw = env[name];
     days[day] = null;
     if (!raw || !raw.trim()) continue;
     const parsed = parseDaySetting(name, raw);
-    if ('error' in parsed) errors.push(parsed.error);
-    else days[day] = parsed.preference;
+    if ('error' in parsed) {
+      errors.push(parsed.error);
+      invalid[day] = raw.trim();
+    } else days[day] = parsed.preference;
   }
   const anyDay = WEEK.some(d => env[d.toUpperCase()]?.trim());
   if (!anyDay) {
@@ -120,7 +124,7 @@ export function loadSettings(env: Env): Settings {
   const obsolete = OBSOLETE_SETTINGS.filter(
     n => listed.includes(n) || !!env[n]?.trim()
   );
-  return { email, password, days, errors, obsolete };
+  return { email, password, days, invalid, errors, obsolete };
 }
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -130,6 +134,8 @@ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 export function describeSettings(settings: Settings): string {
   const rows = WEEK.map(day => {
     const p = settings.days[day];
+    const bad = settings.invalid[day];
+    if (bad) return '| ' + cap(day) + ' | ❌ ' + bad + ' (not a time) | |';
     if (!p) return '| ' + cap(day) + ' | — | |';
     const typed = p.raw.split('|')[0].trim();
     const time =

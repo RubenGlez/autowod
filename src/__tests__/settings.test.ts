@@ -106,6 +106,9 @@ describe('describeSettings', () => {
     expect(md).toContain('| Monday | 18:30 (you wrote 18h30) | any |');
     expect(md).toContain('| Tuesday | 20:00 | WOD |');
     expect(md).toContain('| Sunday | — | |');
+    expect(
+      describeSettings(loadSettings({ ...base, FRIDAY: '6pm' }))
+    ).toContain('| Friday | ❌ 6pm (not a time) | |');
     expect(md).toContain('EMAIL: ✅ set · PASSWORD: ❌ missing');
     expect(md).not.toContain('me@example.com');
     expect(md).toContain('### ❌ Fix these settings');
