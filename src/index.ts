@@ -1,5 +1,6 @@
 import { launch, Page } from 'puppeteer-core';
-import { login } from './services/auth';
+import { isLoginPage, login, stillOnLogin } from './services/auth';
+import { restoreSession, saveSession } from './services/session';
 import {
   goToReservations,
   processReservations,
@@ -115,6 +116,38 @@ async function book(page: Page, opts: BookOptions): Promise<DayResults> {
   }
 }
 
+// With a restored session: opens the user area and reports whether it's
+// still logged in. Logged in, WODBuster sends /user/ on to the gym's own
+// site; logged out, to the login page.
+async function stillLoggedIn(page: Page): Promise<boolean> {
+  console.log('Checking whether the remembered session is still logged in...');
+  await page
+    .goto(`${baseUrl}/user/`, { waitUntil: 'domcontentloaded' })
+    .catch(() => {});
+  await waitForChallengeToClear(page);
+  const where = new URL(page.url());
+  const onGymSite =
+    where.host.endsWith('.wodbuster.com') && where.host !== 'www.wodbuster.com';
+  if (onGymSite && !(await stillOnLogin(page))) return true;
+  console.log(
+    `🔑 The remembered session has ended (at ${where.host}${where.pathname}) — logging in.`
+  );
+  return false;
+}
+
+async function logIn(page: Page): Promise<void> {
+  if (!isLoginPage(page.url())) {
+    const loginUrl = `${baseUrl}/account/login.aspx`;
+    // Don't wait for every script and tracker on the page: the login form is
+    // all we need, and login() waits for it.
+    console.log('Opening the login page...');
+    await page.goto(loginUrl, { waitUntil: 'domcontentloaded' });
+    await waitForChallengeToClear(page);
+  }
+  console.log('Logging in...');
+  await login(page, email, password);
+}
+
 async function main() {
   validateConfig();
 
@@ -172,6 +205,7 @@ async function main() {
     ],
   });
 
+  let loggedIn = false;
   try {
     console.log('Creating new page...');
     const page = await browser.newPage();
@@ -187,17 +221,34 @@ async function main() {
       await page.setExtraHTTPHeaders({ 'Accept-Language': 'es-ES,es;q=0.9' });
     }
 
-    const loginUrl = `${baseUrl}/account/login.aspx`;
-
-    // Don't wait for every script and tracker on the page: the login form is
-    // all we need, and login() waits for it.
-    console.log('Opening the login page...');
-    await page.goto(loginUrl, { waitUntil: 'domcontentloaded' });
-    await waitForChallengeToClear(page);
-
-    console.log('Logging in...');
-    await login(page, email, password);
-    await ensureApiAccess(page);
+    // The previous run's WODBuster cookies, if any: with them WODBuster
+    // recognises this browser (no "new login" email), and if the session is
+    // still good there's no login at all.
+    const restored = await restoreSession(browser, email, password);
+    if (restored > 0 && (await stillLoggedIn(page))) {
+      const where = new URL(page.url());
+      console.log(
+        `🔐 Still logged in from the last run — skipping login (at ${where.host}${where.pathname})`
+      );
+      try {
+        await ensureApiAccess(page);
+      } catch (error) {
+        // The remembered session looked fine but the booking API disagrees:
+        // log in properly, as before this feature existed.
+        console.log(
+          '🔑 The remembered session did not work (' +
+            (error instanceof Error ? error.message : String(error)) +
+            ') — logging in.'
+        );
+        await logIn(page);
+        await ensureApiAccess(page);
+      }
+    } else {
+      await logIn(page);
+      await ensureApiAccess(page);
+    }
+    loggedIn = true;
+    await saveSession(browser, email, password);
 
     const first = waitUntil
       ? await waitForOpening(page, reservationsPreferences, {
@@ -220,6 +271,8 @@ async function main() {
     );
     process.exitCode = 1;
   } finally {
+    // Again after booking, in case WODBuster refreshed a cookie meanwhile.
+    if (loggedIn) await saveSession(browser, email, password);
     await browser.close();
     stopDisplay?.();
     console.log('Script finished');

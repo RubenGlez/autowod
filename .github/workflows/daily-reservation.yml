@@ -122,6 +122,17 @@ jobs:
           restore-keys: |
             booking-state-${{ runner.os }}-
 
+      # WODBuster's cookies from the last run, encrypted with your PASSWORD, so
+      # WODBuster recognises the browser instead of emailing you about a new
+      # login every day (src/services/session.ts).
+      - name: 🍪 Restore remembered browser
+        uses: actions/cache/restore@v5
+        with:
+          path: wodbuster-session.enc
+          key: wodbuster-session-${{ runner.os }}-${{ github.run_id }}
+          restore-keys: |
+            wodbuster-session-${{ runner.os }}-
+
       # Sleeps (without a browser) until 5 minutes before the booking time,
       # logs in and gets past Cloudflare, then books the second the day opens.
       - name: 🎯 Run booking script
@@ -149,3 +160,10 @@ jobs:
         with:
           path: booking-state.json
           key: booking-state-${{ runner.os }}-${{ github.run_id }}
+
+      - name: 🍪 Remember browser
+        if: always() && hashFiles('wodbuster-session.enc') != ''
+        uses: actions/cache/save@v5
+        with:
+          path: wodbuster-session.enc
+          key: wodbuster-session-${{ runner.os }}-${{ github.run_id }}

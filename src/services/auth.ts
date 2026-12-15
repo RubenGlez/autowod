@@ -57,7 +57,7 @@ export function isLoginPage(url: string): boolean {
 // Still on the login page or form: the login didn't go through. The form
 // check alone isn't enough — WODBuster hides it mid-submit, and we once
 // reported "logged in" while still at wodbuster.com/account/login.aspx.
-async function stillOnLogin(page: Page): Promise<boolean> {
+export async function stillOnLogin(page: Page): Promise<boolean> {
   if (isLoginPage(page.url())) return true;
   const form = await page.$(EMAIL_INPUT).catch(() => null);
   return !!form && (await form.isVisible().catch(() => false));
@@ -69,16 +69,18 @@ async function stillOnLogin(page: Page): Promise<boolean> {
 // exactly this step). So try each answer in turn, then fall back to opening
 // the user area directly: after the password step the session is usually
 // already authenticated, and WODBuster sends it on to the gym from there.
-async function answerDeviceQuestion(page: Page): Promise<void> {
+// Returns whether the question was asked at all.
+async function answerDeviceQuestion(page: Page): Promise<boolean> {
   const choices = [];
   for (const choice of await page.$$(DEVICE_CHOICE).catch(() => [])) {
     if (await choice.isVisible().catch(() => false)) choices.push(choice);
   }
-  if (choices.length === 0) return;
+  if (choices.length === 0) return false;
 
   // "Remember this device" (first) moves on; "don't remember" (second) has
   // been seen to leave the page on the question, so it's only the fallback.
-  // Remembering is harmless: every run starts from a fresh browser profile.
+  // Remembering is what we want: the browser's cookies are kept for the next
+  // run (src/services/session.ts), so WODBuster recognises it next time.
   const ordered = choices.length > 1 ? [choices[0], choices[1]] : choices;
   for (const choice of ordered) {
     const label = await choice
@@ -87,7 +89,7 @@ async function answerDeviceQuestion(page: Page): Promise<void> {
     console.log(`🖥️ WODBuster asked about this device — answering "${label}"`);
     await choice.click().catch(() => {});
     await waitUntilMovedOn(page, DEVICE_CHOICE, null, 15000);
-    if (!(await stillOnLogin(page))) return;
+    if (!(await stillOnLogin(page))) return true;
   }
 
   console.log(
@@ -95,37 +97,52 @@ async function answerDeviceQuestion(page: Page): Promise<void> {
   );
   await page.goto(`${baseUrl}/user/`).catch(() => {});
   await page.waitForNetworkIdle({ timeout: 5000 }).catch(() => {});
+  return true;
 }
 
 async function attemptLogin(
   page: Page,
   email: string,
   password: string
-): Promise<boolean> {
+): Promise<{ ok: boolean; askedAboutDevice: boolean }> {
   await page.waitForSelector(EMAIL_INPUT, { visible: true, timeout: 30000 });
   await page.type(EMAIL_INPUT, email);
   await page.type(PASSWORD_INPUT, password);
   await page.click(LOGIN_BUTTON);
   await waitUntilMovedOn(page, EMAIL_INPUT, DEVICE_CHOICE, 45000);
-  await answerDeviceQuestion(page);
-  return !(await stillOnLogin(page));
+  const askedAboutDevice = await answerDeviceQuestion(page);
+  return { ok: !(await stillOnLogin(page)), askedAboutDevice };
+}
+
+export interface LoginOutcome {
+  // Whether WODBuster asked "remember this device?" — it doesn't when it
+  // recognises the browser from an earlier run.
+  askedAboutDevice: boolean;
 }
 
 export async function login(
   page: Page,
   email: string,
   password: string
-): Promise<void> {
+): Promise<LoginOutcome> {
+  let askedAboutDevice = false;
   for (let attempt = 1; attempt <= LOGIN_ATTEMPTS; attempt++) {
     if (attempt > 1) {
       await new Promise(r => setTimeout(r, 5000));
       await page.goto(`${baseUrl}/account/login.aspx`);
     }
 
-    if (await attemptLogin(page, email, password)) {
+    const outcome = await attemptLogin(page, email, password);
+    askedAboutDevice ||= outcome.askedAboutDevice;
+    if (outcome.ok) {
       const where = new URL(page.url());
       console.log(`🔐 Logged in — now at ${where.host}${where.pathname}`);
-      return;
+      if (!askedAboutDevice) {
+        console.log(
+          '🖥️ WODBuster did not ask about this device — it recognised the browser'
+        );
+      }
+      return { askedAboutDevice };
     }
 
     const where = new URL(page.url());
