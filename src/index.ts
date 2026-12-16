@@ -289,10 +289,7 @@ async function bookingPass(
 
     const covered = coveredDates(state);
     const first = waitUntil
-      ? await waitForOpening(page, reservationsPreferences, {
-          waitUntil,
-          covered,
-        })
+      ? await waitForOpening(page, waitUntil)
       : undefined;
     const dayResults = await book(page, { covered, first });
     reportResults(dayResults);
