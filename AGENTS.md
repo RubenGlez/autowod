@@ -6,18 +6,7 @@ Since Nov 2026 Cloudflare challenges `/athlete/*` (reservas.aspx and the `/athle
 
 Scheduling: GitHub starts scheduled runs hours late, so `daily-reservation.yml` fires every 2h (`23 1-23/2 * * *`). A `gate` job runs `src/gate.ts` on plain Node (type stripping, no imports beyond `node:` builtins, so it needs no `pnpm install`) and lets the run through only within 5h before the gym's opening (Europe/Madrid) or 10 min after it. The opening is learned, not configured: after booking, every logged-in run calls `findNextOpening` (first day with no classes, chosen or not; WODBuster only sends `SegundosHastaPublicacion` for the next day to open, later days come back empty without it) and `learnOpening` (in `gate.ts`) stores `{ byWeekday, last, learnedAt }` (HH:MM Madrid, keyed by the weekday the opening falls on, rounded to the minute; a changed time moves every weekday that had the old one) in `booking-state.json`. The gate job restores that cache and uses `byWeekday[w] ?? last`. With nothing learned (first run, cache evicted after 7 days unused), a scheduled run proceeds at most every `LEARN_RETRY_MS` (6h, tracked by `learnAttemptAt`, set even when settings fail), books what's open, learns, and if the opening is within `APPROACH_MS` runs a second pass (new Chrome, same Xvfb) with that `waitUntil`. Manual runs (`workflow_dispatch`, no inputs) always book right away. The `book-session` job (concurrency group `reservation-scheduled`) passes `WAIT_UNTIL` and `OPENING_AT` to `src/index.ts`, which sleeps until `PREWARM_MS` (5 min) before, logs in, clears Cloudflare (`ensureApiAccess`), then `waitForOpening` syncs with `SegundosHastaPublicacion` and polls `LoadClass` every `POLL_EVERY_MS` (750 ms) from 1.5 s before, without `withClearance` (a challenge or non-JSON answer stops polling and hands over to booking). Booking order: the day that just opened first, then the rest; days already in `booking-state.json` (`{ bookings, checkedAfter }`; the 2.x flat map still loads) are skipped, and a run whose `OPENING_AT` is not later than `checkedAfter` stops before launching Chrome. The gate job also calls `PUT …/workflows/daily-reservation.yml/enable` (needs `actions: write`, gate job only) to stop GitHub's 60-day inactivity disable.
 
-<!-- doctier:begin -->
-## Project context
-
-Managed by doctier — do not edit between the markers.
-
-Read these for project context:
-
-- `.rubstack/engineering/architecture.md`
-- `.rubstack/engineering/implementation-plan.md`
-- `.rubstack/product/product.md`
-- `.rubstack/product/roadmap.md`
-<!-- doctier:end -->
+Product intent (audience, vocabulary, roadmap, UX) is in `.rubstack/product/`. Read it before product or scope decisions. It is encrypted with doctier; run doctier init and doctier unlock once per clone.
 
 ## Release
 
