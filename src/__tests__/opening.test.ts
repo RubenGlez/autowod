@@ -2,21 +2,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Page } from 'puppeteer-core';
 import { waitForOpening } from '../services/api';
 import { POLL_EVERY_MS, POLL_LEAD_MS } from '../services/timing';
-import { ReservationPreferences } from '../types';
 
 const ORIGIN = 'https://osadia.wodbuster.com';
 const RESERVATIONS = ORIGIN + '/athlete/reservas.aspx';
-
-const at1930 = { time: '19:30', className: null, raw: '19:30' };
-const everyDay: ReservationPreferences = {
-  monday: at1930,
-  tuesday: at1930,
-  wednesday: at1930,
-  thursday: at1930,
-  friday: at1930,
-  saturday: at1930,
-  sunday: at1930,
-};
 
 const closed = { Data: [], SegundosHastaPublicacion: 2 };
 const open = {
@@ -95,10 +83,7 @@ async function run(answers: Answer[]) {
   vi.spyOn(console, 'log').mockImplementation((m?: unknown) => {
     logs.push(String(m));
   });
-  const opening = await waitForOpening(fake.page, everyDay, {
-    waitUntil: soon(),
-    covered: new Set(),
-  });
+  const opening = await waitForOpening(fake.page, soon());
   return { ...fake, logs, opening };
 }
 
@@ -167,5 +152,136 @@ describe('waitForOpening — checks around the opening second', () => {
     expect(opening.schedule).toEqual(open);
     expect(calls).toHaveLength(3);
     expect(logs.join('\n')).toMatch(/answered HTTP 503\) — checking again/);
+  });
+});
+
+const dayWithClasses = {
+  Data: [
+    {
+      Hora: '19:30:00',
+      Valores: [
+        {
+          TipoEstado: 'Borrable',
+          Valor: { Id: 21, Nombre: 'WOD', HoraComienzo: '19:30:00' },
+        },
+      ],
+    },
+  ],
+};
+// A later day that isn't open: WODBuster gives no countdown for it.
+const closedLater = { Data: [] };
+
+// Answers LoadClass per day. A day listed in "opens" answers with classes
+// from its second request on (it opens while being watched).
+function fakeGym(days: Record<string, unknown>, opens: string[] = []) {
+  const asked: string[] = [];
+  const seen: Record<string, number> = {};
+  const page = {
+    url: () => RESERVATIONS,
+    evaluate: async (_fn: unknown, url: string) => {
+      const ticks = /ticks=(\d+)/.exec(url)?.[1] ?? '';
+      const date = new Date(Number(ticks) * 1000).toISOString().slice(0, 10);
+      asked.push(date);
+      seen[date] = (seen[date] ?? 0) + 1;
+      const body =
+        opens.includes(date) && seen[date] > 1
+          ? dayWithClasses
+          : (days[date] ?? closedLater);
+      return json(body);
+    },
+    goto: async () => null,
+  };
+  return { page: page as unknown as Page, asked };
+}
+
+// Days open from "from" up to and including "lastOpen"; the next one has
+// WODBuster's countdown to "opensAt" (as seen at 22:25 Madrid), later ones are closed with no countdown.
+function calendar(
+  from: string,
+  lastOpen: string,
+  opensAt: number
+): Record<string, unknown> {
+  const days: Record<string, unknown> = {};
+  const start = Date.parse(from + 'T00:00:00Z');
+  const last = Date.parse(lastOpen + 'T00:00:00Z');
+  for (let t = start; t <= last; t += 86400000) {
+    days[new Date(t).toISOString().slice(0, 10)] = dayWithClasses;
+  }
+  days[new Date(last + 86400000).toISOString().slice(0, 10)] = {
+    Data: [],
+    SegundosHastaPublicacion:
+      (opensAt - Date.parse(from + 'T21:25:00Z')) / 1000,
+  };
+  return days;
+}
+
+describe('waitForOpening — which day it waits for', () => {
+  // 22:25 Madrid: logged in 5 min early, waiting for the 22:30 opening.
+  async function watch(nowIso: string, gym: ReturnType<typeof fakeGym>) {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(nowIso));
+    const logs: string[] = [];
+    vi.spyOn(console, 'log').mockImplementation((m?: unknown) => {
+      logs.push(String(m));
+    });
+    // The opening learned/seen earlier: 22:30:00 Madrid.
+    const openingAt = Date.parse(nowIso.slice(0, 10) + 'T21:30:00Z');
+    const pending = waitForOpening(gym.page, openingAt);
+    await vi.runAllTimersAsync();
+    const opening = await pending;
+    return { opening, logs: logs.join('\n') };
+  }
+
+  afterEach(() => vi.useRealTimers());
+
+  it('2026-12-15: waits for Thursday 17, the day opening tonight, though only Mon/Tue/Wed are chosen', async () => {
+    // Tue 15 and Wed 16 are open (and already booked); Thu 17 opens tonight.
+    const gym = fakeGym(
+      calendar('2026-12-15', '2026-12-16', Date.parse('2026-12-15T21:30:00Z')),
+      ['2026-12-17']
+    );
+    const { opening, logs } = await watch('2026-12-15T21:25:00Z', gym);
+    expect(opening.date).toBe('2026-12-17');
+    expect(opening.schedule).toEqual(dayWithClasses);
+    expect(gym.asked).not.toContain('2026-12-21');
+    expect(logs).toMatch(
+      /⏱️ 2026-12-17 opens at .*\(Spain time, WODBuster's countdown\)/
+    );
+    expect(logs).toMatch(/🔓 2026-12-17 (opened|is already open)/);
+  });
+
+  it('Saturday 19/12: waits for Monday 21, which opens that night', async () => {
+    const gym = fakeGym(
+      calendar('2026-12-19', '2026-12-20', Date.parse('2026-12-19T21:30:00Z')),
+      ['2026-12-21']
+    );
+    const { opening, logs } = await watch('2026-12-19T21:25:00Z', gym);
+    expect(opening.date).toBe('2026-12-21');
+    expect(opening.schedule).toEqual(dayWithClasses);
+    expect(logs).toMatch(
+      /⏱️ 2026-12-21 opens at .*\(Spain time, WODBuster's countdown\)/
+    );
+  });
+
+  it('Sunday 20/12: waits for Tuesday 22, the next day to open (Monday 21 opened on Saturday)', async () => {
+    const gym = fakeGym(
+      calendar('2026-12-20', '2026-12-21', Date.parse('2026-12-20T21:30:00Z')),
+      ['2026-12-22']
+    );
+    const { opening, logs } = await watch('2026-12-20T21:25:00Z', gym);
+    expect(opening.date).toBe('2026-12-22');
+    expect(opening.schedule).toEqual(dayWithClasses);
+    expect(logs).toMatch(
+      /⏱️ 2026-12-22 opens at .*\(Spain time, WODBuster's countdown\)/
+    );
+  });
+
+  it('Sunday 20/12: waits for Monday 21 if Monday is still the first day not open', async () => {
+    const gym = fakeGym(
+      calendar('2026-12-20', '2026-12-20', Date.parse('2026-12-20T21:30:00Z')),
+      ['2026-12-21']
+    );
+    const { opening } = await watch('2026-12-20T21:25:00Z', gym);
+    expect(opening.date).toBe('2026-12-21');
   });
 });

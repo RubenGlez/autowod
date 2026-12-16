@@ -510,27 +510,28 @@ export async function findNextOpening(page: Page): Promise<NextOpening | null> {
 }
 
 export interface Opening {
-  date: string | null; // the configured day that opened, if any
+  date: string | null; // the day that was waited for (chosen or not), if any
   schedule?: WireDay; // its classes, already fetched
 }
 
-// Waits, logged in, for the next configured day to open, and returns the
-// moment it does. Syncs with WODBuster's own countdown when it agrees with
-// the expected opening (learned in earlier runs), refreshes it (and the session) every minute, and from just
-// before the second asks every POLL_EVERY_MS until the classes show up.
-// The checks never try to clear a Cloudflare challenge themselves: if one
-// (or any other answer that isn't WODBuster's JSON) comes back, checking
-// stops and the booking step takes over, which can clear it.
+// Waits, logged in, for the next day to open — the first day that isn't
+// open yet, whether or not it's a day you go to (the one WODBuster gives
+// its countdown for) — and returns the moment it does. Syncs with
+// WODBuster's own countdown when it agrees with the expected opening
+// (learned in earlier runs), refreshes it (and the session) every minute,
+// and from just before the second asks every POLL_EVERY_MS until the
+// classes show up. The checks never try to clear a Cloudflare challenge
+// themselves: if one (or any other answer that isn't WODBuster's JSON)
+// comes back, checking stops and the booking step takes over, which can
+// clear it.
 export async function waitForOpening(
   page: Page,
-  preferences: ReservationPreferences,
-  opts: { waitUntil: number; covered: Set<string> }
+  waitUntil: number
 ): Promise<Opening> {
   const origin = new URL(page.url()).origin;
   let target: { day: Date; date: string } | null = null;
   let seconds: number | undefined;
   for (const d of windowDays()) {
-    if (!preferences[d.weekDay] || opts.covered.has(d.date)) continue;
     const schedule = await withClearance(page, () =>
       loadDay(page, origin, d.day)
     );
@@ -542,14 +543,16 @@ export async function waitForOpening(
   }
   if (!target) {
     console.log(
-      '📭 No configured day is still waiting to open — booking right away.'
+      '📭 Every day in the next ' +
+        SCAN_DAYS +
+        ' days is already open — booking right away.'
     );
     return { date: null };
   }
   const day = target.day;
   const date = target.date;
 
-  let plan = planOpening(Date.now(), opts.waitUntil, seconds);
+  let plan = planOpening(Date.now(), waitUntil, seconds);
   const describe = () =>
     '⏱️ ' +
     date +
@@ -584,7 +587,7 @@ export async function waitForOpening(
     }
     seconds = schedule.SegundosHastaPublicacion;
     const before = plan.targetMs;
-    plan = planOpening(Date.now(), opts.waitUntil, seconds);
+    plan = planOpening(Date.now(), waitUntil, seconds);
     if (Math.abs(before - plan.targetMs) >= 1000) console.log(describe());
   }
 

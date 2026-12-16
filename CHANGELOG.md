@@ -37,6 +37,9 @@ AutoWOD 3 needs only your login (`EMAIL`, `PASSWORD`) and your class times (`MON
 ### Removed
 - 2Captcha support: the `TWO_CAPTCHA_API_KEY` secret, the `@2captcha/captcha-solver` package and the login-page captcha interceptor. WODBuster dropped its login captcha in June 2026, and the interceptor would only have got in the way of Cloudflare's own check. If you set `TWO_CAPTCHA_API_KEY`, you can delete it.
 
+### Fixed
+- A run that waits for the opening now waits for the day that opens that night — the first day not open yet, which is the one WODBuster's countdown is for — even when that weekday isn't one you go to. Before, it skipped to the next chosen day, which opens on a later night: on 2026-12-15 (only Monday, Tuesday and Wednesday chosen) it waited for Monday 21 instead of Thursday 17, gave up 60 s after 22:30 and never used WODBuster's countdown.
+
 ## [2.2.0] - 2026-12-14
 
 ### Fixed
