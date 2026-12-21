@@ -6,7 +6,11 @@ import {
   parseDaySetting,
 } from '../settings';
 
-const base = { EMAIL: 'me@example.com', PASSWORD: 'secret' };
+const base = {
+  EMAIL: 'me@example.com',
+  PASSWORD: 'secret',
+  TWO_CAPTCHA_API_KEY: 'captcha-key',
+};
 
 describe('normalizeClockTime', () => {
   it.each([
@@ -63,7 +67,7 @@ describe('loadSettings', () => {
       className: 'Open',
     });
     expect(s.days.tuesday).toBeNull();
-    expect(s.twoCaptchaApiKey).toBe('');
+    expect(s.twoCaptchaApiKey).toBe('captcha-key');
   });
 
   it('reads TWO_CAPTCHA_API_KEY when it is set', () => {
@@ -73,13 +77,18 @@ describe('loadSettings', () => {
       TWO_CAPTCHA_API_KEY: '  captcha-key  ',
     });
     expect(s.twoCaptchaApiKey).toBe('captcha-key');
+    expect(s.errors).toEqual([]);
     expect(s.obsolete).toEqual([]);
   });
 
-  it('fails without EMAIL, PASSWORD or any day', () => {
+  it('fails without EMAIL, PASSWORD, TWO_CAPTCHA_API_KEY or any day', () => {
     const s = loadSettings({});
     expect(s.errors.join('\n')).toMatch(/EMAIL secret is missing/);
     expect(s.errors.join('\n')).toMatch(/PASSWORD secret is missing/);
+    expect(s.errors.join('\n')).toMatch(
+      /TWO_CAPTCHA_API_KEY secret is missing/
+    );
+    expect(s.errors.join('\n')).toMatch(/2captcha.com/);
     expect(s.errors.join('\n')).toMatch(/No class times are set/);
   });
 
@@ -121,7 +130,7 @@ describe('describeSettings', () => {
       describeSettings(loadSettings({ ...base, FRIDAY: '6pm' }))
     ).toContain('| Friday | ❌ 6pm (not a time) | |');
     expect(md).toContain(
-      'EMAIL: ✅ set · PASSWORD: ❌ missing · TWO_CAPTCHA_API_KEY: — not set'
+      'EMAIL: ✅ set · PASSWORD: ❌ missing · TWO_CAPTCHA_API_KEY: ❌ missing'
     );
     expect(md).not.toContain('me@example.com');
     expect(md).toContain('### ❌ Fix these settings');

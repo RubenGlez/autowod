@@ -13,34 +13,46 @@ AutoWOD books your classes at your gym on [WODBuster](https://wodbuster.com/) fo
 
 - A free GitHub account — [sign up here](https://github.com/join) if you don't have one
 - Your WODBuster login email and password
+- A 2Captcha account with a small balance (see below) — this lets AutoWOD get past WODBuster's "are you a person?" check
 - The class time you want for each day of the week
 
-## Setup (about 5 minutes, one time only)
+## Setup (about 10 minutes, one time only)
 
 ### 1. Make your own copy (fork)
 
 Click the **Fork** button at the top right of this page, then **Create fork**. This creates your own copy of AutoWOD in your GitHub account.
 
-> **Your copy is public.** GitHub doesn't allow private copies (forks) of a public repository, so anyone can see your copy and its **Actions** run logs (which days and class times were booked). Your email and password are never shown there: GitHub hides secrets in every log.
+> **Your copy is public.** GitHub doesn't allow private copies (forks) of a public repository, so anyone can see your copy and its **Actions** run logs (which days and class times were booked). Your email, password and 2Captcha key are never shown there: GitHub hides secrets in every log.
 
 ### 2. Turn on Actions in your copy
 
 In your copy, open the **Actions** tab. If GitHub asks, click **I understand my workflows, go ahead and enable them**.
 
-### 3. Add your WODBuster login (secrets)
+### 3. Create a 2Captcha account
+
+WODBuster shows a short security check ("Un momento…") before the booking pages. AutoWOD uses [2Captcha](https://2captcha.com/) to get past that check.
+
+1. Go to [https://2captcha.com/](https://2captcha.com/) and create an account
+2. Add a small balance — a couple of dollars is enough. Each check costs a fraction of a cent (about $1.45 per 1,000 checks), so that credit lasts months or even years
+3. Open your 2Captcha dashboard and copy your **API key**
+
+You only pay when AutoWOD actually meets the security check. If a page opens without it, 2Captcha is not used and nothing is charged.
+
+### 4. Add your secrets
 
 1. In your copy, open **Settings → Secrets and variables → Actions**
 2. On the **Secrets** tab, click **New repository secret**
-3. Add these two secrets, one at a time:
+3. Add these three secrets, one at a time:
 
 | Name (type it exactly like this) | Value |
 |------|-------|
 | `EMAIL` | Your WODBuster login email |
 | `PASSWORD` | Your WODBuster password |
+| `TWO_CAPTCHA_API_KEY` | Your 2Captcha API key |
 
 Secrets are stored encrypted. Nobody can read them back, not even you.
 
-### 4. Add your class times (variables)
+### 5. Add your class times (variables)
 
 1. Still in **Settings → Secrets and variables → Actions**, open the **Variables** tab
 2. Click **New repository variable**
@@ -59,7 +71,7 @@ Secrets are stored encrypted. Nobody can read them back, not even you.
 
 That's all. You don't tell AutoWOD when your gym opens bookings: it reads it from WODBuster by itself.
 
-### 5. Done! Check that it works
+### 6. Done! Check that it works
 
 From now on AutoWOD books by itself, on the second your gym opens bookings.
 
@@ -115,11 +127,20 @@ Your login and class times are stored in your settings, so syncing never touches
 
 ---
 
-## Upgrading from 2.x
+## Upgrading from 3.x
 
-AutoWOD 3 is simpler: it finds out when your gym opens bookings and how far ahead, by itself, and needs only your login and your class times.
+AutoWOD 4 needs one extra secret: your 2Captcha API key.
 
 - **Sync your copy** as above
+- **Create a 2Captcha account** and add the `TWO_CAPTCHA_API_KEY` secret (see *Create a 2Captcha account* and *Add your secrets* above). If you still have an old `TWO_CAPTCHA_API_KEY` from AutoWOD 2, you can keep it — just make sure the 2Captcha account still has some credit
+- If the key is missing, the next booking run turns red and **Your settings** tells you to add it
+
+## Upgrading from 2.x
+
+AutoWOD 3 finds out when your gym opens bookings and how far ahead, by itself. AutoWOD 4 also needs a 2Captcha API key (see *Upgrading from 3.x*).
+
+- **Sync your copy** as above
+- **Add `TWO_CAPTCHA_API_KEY`** if it isn't already set
 - **Delete the old settings** `AVAILABLE_DAYS`, `BOOKING_TIME`, `BOOKING_FREQUENCY` and `BOOKING_WEEKDAY` if you have them. They're ignored, and each run's summary reminds you while they're still there
 - **Gyms that open the whole week at once** need nothing special any more
 - **Did you ever edit the workflow file** (`.github/workflows/daily-reservation.yml`), for example to change the schedule? Then **Sync fork** can't update it and you keep the old schedule. Click **Sync fork** and choose **Discard commits** (this throws away your own edits and makes your copy identical to AutoWOD; your secrets and variables stay), or delete your copy and fork it again (then add your secrets and variables again)
@@ -139,8 +160,9 @@ If you pause it while a run is already in progress, that run may switch it back 
 
 **No booking happened last night**
 - Open the latest run with a **Book Workout Session** job in the **Actions** tab and read the results table
-- If the run has a red ✗, the most common cause is a wrong `EMAIL` or `PASSWORD`. Delete the secret and add it again carefully
+- If the run has a red ✗, the most common cause is a wrong `EMAIL` or `PASSWORD`, or a missing `TWO_CAPTCHA_API_KEY`. Delete the secret and add it again carefully
 - If a setting is wrong, the run is red and **Your settings** says what to fix
+- If 2Captcha runs out of credit, add a little more on [2captcha.com](https://2captcha.com/)
 - If a day is under **Needs your attention**, check the time (and class name) against your gym's timetable
 - Make sure your copy is up to date (see *Keeping your copy up to date*)
 
@@ -155,7 +177,7 @@ If you pause it while a run is already in progress, that run may switch it back 
 - If it was switched off before you updated, go to **Actions → Daily Reservation** and click **Enable workflow** once, then sync your copy
 
 **A run mentions a Cloudflare security check ("Un momento… Verificación de seguridad en curso")**
-- That's normal: WODBuster shows this check and AutoWOD gets past it by itself. If a run fails with `Cloudflare security check did not clear`, you can add a 2Captcha API key as the `TWO_CAPTCHA_API_KEY` repository secret so AutoWOD can solve the check. Sync your copy and [open an issue](https://github.com/RubenGlez/autowod/issues) if it keeps happening
+- That's normal: WODBuster shows this check and AutoWOD gets past it with 2Captcha. If a run fails with `Cloudflare security check did not clear`, check that `TWO_CAPTCHA_API_KEY` is set and that your 2Captcha account still has credit. Sync your copy and [open an issue](https://github.com/RubenGlez/autowod/issues) if it keeps happening
 
 **"Could not find Chrome" error**
 - Sync your copy with the latest version. Don't change the workflow file
@@ -175,7 +197,7 @@ If you pause it while a run is already in progress, that run may switch it back 
 
 ## How it works
 
-AutoWOD runs for free on GitHub's computers. It checks in every couple of hours; when booking is about to open (it learns when from WODBuster), it logs in to WODBuster a few minutes early and books your classes the second the new day opens. It also keeps itself switched on so GitHub doesn't turn it off. You don't need to install anything or create any other accounts.
+AutoWOD runs on GitHub's computers. It checks in every couple of hours; when booking is about to open (it learns when from WODBuster), it logs in to WODBuster a few minutes early, gets past the security check with 2Captcha, and books your classes the second the new day opens. It also keeps itself switched on so GitHub doesn't turn it off. You don't need to install anything.
 
 Developers: see [AGENTS.md](AGENTS.md) for technical details and [CHANGELOG.md](CHANGELOG.md) for what changed in each version.
 
@@ -183,9 +205,9 @@ Developers: see [AGENTS.md](AGENTS.md) for technical details and [CHANGELOG.md](
 
 ## Privacy & cost
 
-- Your email and password are stored as encrypted GitHub secrets, and only your workflow can use them
+- Your email, password and 2Captcha key are stored as encrypted GitHub secrets, and only your workflow can use them
 - GitHub Actions is free for public repositories
-- AutoWOD doesn't need any paid service
+- 2Captcha is the only paid piece: a couple of dollars lasts months or years at about $1.45 per 1,000 security checks. You are charged only when the check appears
 
 ## Disclaimer
 

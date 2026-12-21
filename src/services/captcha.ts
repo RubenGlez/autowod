@@ -65,10 +65,6 @@ export const TURNSTILE_INTERCEPTOR = `(() => {
   setInterval(hook, 10);
 })();`;
 
-export function twoCaptchaEnabled(key: string = twoCaptchaApiKey): boolean {
-  return key.trim().length > 0;
-}
-
 export function describeChallengeParams(params: ChallengeParams): string {
   const path = (() => {
     try {
@@ -203,11 +199,7 @@ export async function solveTurnstileChallenge(
 }
 
 export async function installTurnstileInterceptor(page: Page): Promise<void> {
-  if (!twoCaptchaEnabled()) return;
   await page.evaluateOnNewDocument(TURNSTILE_INTERCEPTOR);
-  console.log(
-    '🔑 TWO_CAPTCHA_API_KEY is set — Cloudflare challenges will be solved with 2Captcha'
-  );
 }
 
 export async function readChallengeParams(
@@ -274,8 +266,6 @@ export async function solveChallengeWith2Captcha(
   page: Page,
   isChallenge: (page: Page) => Promise<boolean>
 ): Promise<boolean> {
-  if (!twoCaptchaEnabled()) return false;
-
   for (let attempt = 1; attempt <= 2; attempt++) {
     if (!(await isChallenge(page))) return true;
 

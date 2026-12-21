@@ -98,6 +98,12 @@ export function loadSettings(env: Env): Settings {
         WHERE_SECRETS +
         '.'
     );
+  if (!twoCaptchaApiKey)
+    errors.push(
+      'The TWO_CAPTCHA_API_KEY secret is missing: add your 2Captcha API key under ' +
+        WHERE_SECRETS +
+        '. Create an account at https://2captcha.com, add a small balance, and copy the API key from your 2Captcha dashboard.'
+    );
 
   const days = {} as ReservationPreferences;
   const invalid: Partial<Record<WeekDay, string>> = {};
@@ -158,7 +164,7 @@ export function describeSettings(settings: Settings): string {
       ' · PASSWORD: ' +
       secret(settings.password) +
       ' · TWO_CAPTCHA_API_KEY: ' +
-      (settings.twoCaptchaApiKey ? '✅ set' : '— not set'),
+      secret(settings.twoCaptchaApiKey),
     '',
   ];
   if (settings.errors.length > 0) {
@@ -168,7 +174,7 @@ export function describeSettings(settings: Settings): string {
   }
   if (settings.obsolete.length > 0) {
     lines.push(
-      '> ⚠️ AutoWOD 3 no longer uses ' +
+      '> ⚠️ AutoWOD no longer uses ' +
         settings.obsolete.join(', ') +
         '. You can delete ' +
         (settings.obsolete.length === 1 ? 'it' : 'them') +

@@ -4,7 +4,6 @@ import {
   parseChallengeParams,
   solveTurnstileChallenge,
   TURNSTILE_INTERCEPTOR,
-  twoCaptchaEnabled,
 } from '../services/captcha';
 
 const params = {
@@ -15,17 +14,6 @@ const params = {
   action: 'managed',
   userAgent: 'Mozilla/5.0 Chrome/159.0.0.0',
 };
-
-describe('twoCaptchaEnabled', () => {
-  it('is off when the key is empty', () => {
-    expect(twoCaptchaEnabled('')).toBe(false);
-    expect(twoCaptchaEnabled('   ')).toBe(false);
-  });
-
-  it('is on when a key is set', () => {
-    expect(twoCaptchaEnabled('abc')).toBe(true);
-  });
-});
 
 describe('parseChallengeParams', () => {
   it('reads a complete intercept payload', () => {
