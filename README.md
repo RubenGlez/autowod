@@ -157,8 +157,8 @@ If you pause it while a run is already in progress, that run may switch it back 
 **A run mentions a Cloudflare security check ("Un momento… Verificación de seguridad en curso")**
 - That's normal: WODBuster shows this check and AutoWOD gets past it by itself. If a run fails with `Cloudflare security check did not clear`, sync your copy and [open an issue](https://github.com/RubenGlez/autowod/issues) if it keeps happening
 
-**"Could not find Chrome" error**
-- Sync your copy with the latest version. Don't change the workflow file
+**A run fails while starting the browser**
+- Sync your copy with the latest version. Don't change the workflow file. AutoWOD downloads Camoufox by itself.
 
 **Does WODBuster email me about a new login every day?**
 - It shouldn't. AutoWOD remembers its browser between runs, so WODBuster recognises it instead of emailing you about a "nuevo inicio de sesión" every day. There's nothing to configure. You may still get the email now and then, for example the first time after an update or after you change your password

@@ -1,4 +1,4 @@
-import { Page } from 'puppeteer-core';
+import type { Page } from 'playwright-core';
 import {
   ButtonText,
   DayPreference,

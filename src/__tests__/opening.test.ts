@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { Page } from 'puppeteer-core';
+import type { Page } from 'playwright-core';
 import { waitForOpening } from '../services/api';
 import { POLL_EVERY_MS, POLL_LEAD_MS } from '../services/timing';
 

@@ -1,4 +1,4 @@
-import { Page } from 'puppeteer-core';
+import type { Page } from 'playwright-core';
 
 export interface DescribeOptions {
   // Named selectors reported as present/absent.
@@ -33,11 +33,15 @@ export async function describePage(
 ): Promise<string> {
   const info = await page
     .evaluate(
-      (
-        extra: Record<string, string>,
-        withText: boolean,
-        controlSel: string
-      ) => {
+      ({
+        extra,
+        withText,
+        controlSel,
+      }: {
+        extra: Record<string, string>;
+        withText: boolean;
+        controlSel: string;
+      }) => {
         const root = document.querySelector('form') ?? document.body;
         const text = withText
           ? (root?.innerText ?? '').replace(/\s+/g, ' ').trim()
@@ -68,9 +72,11 @@ export async function describePage(
           controls,
         };
       },
-      extraSelectors,
-      includeText,
-      controlSelector
+      {
+        extra: extraSelectors,
+        withText: includeText,
+        controlSel: controlSelector,
+      }
     )
     .catch(() => null);
   if (!info) return 'page could not be inspected';

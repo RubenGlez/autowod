@@ -10,9 +10,6 @@ jobs:
   quality:
     name: Quality Checks
     runs-on: ubuntu-latest
-    env:
-      PUPPETEER_SKIP_DOWNLOAD: 'true'
-
     steps:
       - name: 📥 Get latest code
         uses: actions/checkout@v6

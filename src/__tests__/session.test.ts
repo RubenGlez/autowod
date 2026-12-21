@@ -2,7 +2,6 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync, readFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import type { CookieData } from 'puppeteer-core';
 import {
   decrypt,
   deriveKey,
@@ -10,6 +9,7 @@ import {
   keepableCookies,
   readSessionFile,
   writeSessionFile,
+  type CookieData,
 } from '../services/session';
 
 const NOW = 1_800_000_000; // seconds

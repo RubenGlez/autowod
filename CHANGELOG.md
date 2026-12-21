@@ -38,7 +38,7 @@ AutoWOD 3 needs only your login (`EMAIL`, `PASSWORD`) and your class times (`MON
 - 2Captcha support: the `TWO_CAPTCHA_API_KEY` secret, the `@2captcha/captcha-solver` package and the login-page captcha interceptor. WODBuster dropped its login captcha in June 2026, and the interceptor would only have got in the way of Cloudflare's own check. If you set `TWO_CAPTCHA_API_KEY`, you can delete it.
 
 ### Fixed
-- Bookings drive Chrome through `rebrowser-puppeteer-core`, which hides the CDP `Runtime.enable` leak Cloudflare Turnstile looks for, and click the "verify you are human" box with `xdotool` on the virtual screen instead of through the browser's automation mouse. From 18 December 2026 WODBuster's Cloudflare check stayed on "Un momento…" on both Ubuntu 26.04 and Ubuntu 24.04, including with Google Chrome 158.
+- Bookings drive Camoufox instead of Chrome. From 18 December 2026 WODBuster's Cloudflare check stayed on "Un momento…" with Chrome on GitHub's runners, including Chrome 158, Ubuntu 24.04, and Puppeteer stealth patches. Camoufox spoofs the browser fingerprint in Firefox and is downloaded once into the Actions cache.
 - A run that waits for the opening now waits for the day that opens that night — the first day not open yet, which is the one WODBuster's countdown is for — even when that weekday isn't one you go to. Before, it skipped to the next chosen day, which opens on a later night: on 2026-12-15 (only Monday, Tuesday and Wednesday chosen) it waited for Monday 21 instead of Thursday 17, gave up 60 s after 22:30 and never used WODBuster's countdown.
 
 ## [2.2.0] - 2026-12-14

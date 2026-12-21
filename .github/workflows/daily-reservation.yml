@@ -85,11 +85,6 @@ jobs:
     concurrency:
       group: reservation-${{ github.event_name == 'schedule' && 'scheduled' || github.run_id }}
       cancel-in-progress: false
-    env:
-      # GitHub's Ubuntu runners already have Google Chrome; AutoWOD uses it
-      # (src/services/browser.ts) and only downloads one if it's missing.
-      PUPPETEER_SKIP_DOWNLOAD: 'true'
-
     steps:
       - name: 📥 Get latest code
         uses: actions/checkout@v6
@@ -125,6 +120,17 @@ jobs:
           key: wodbuster-session-${{ runner.os }}-${{ github.run_id }}
           restore-keys: |
             wodbuster-session-${{ runner.os }}-
+
+      # Camoufox binary (~/.cache/camoufox). First run downloads it; later
+      # runs reuse the cache. camoufox-js 0.14.0 pins Camoufox 152.0.4-beta.30.
+      - name: 🦊 Restore Camoufox
+        uses: actions/cache/restore@v5
+        with:
+          path: ~/.cache/camoufox
+          key: camoufox-${{ runner.os }}-0.14.0-152.0.4-beta.30
+
+      - name: 🦊 Fetch Camoufox
+        run: pnpm exec camoufox-js fetch
 
       # Sleeps (without a browser) until 5 minutes before the booking time,
       # logs in and gets past Cloudflare, then books the second the day opens.
@@ -169,3 +175,10 @@ jobs:
         with:
           path: wodbuster-session.enc
           key: wodbuster-session-${{ runner.os }}-${{ github.run_id }}
+
+      - name: 🦊 Cache Camoufox
+        if: always()
+        uses: actions/cache/save@v5
+        with:
+          path: ~/.cache/camoufox
+          key: camoufox-${{ runner.os }}-0.14.0-152.0.4-beta.30

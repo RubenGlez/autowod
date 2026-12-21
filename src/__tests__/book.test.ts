@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { Page } from 'puppeteer-core';
+import type { Page } from 'playwright-core';
 import { bookViaApi, findNextOpening } from '../services/api';
 import { ReservationPreferences } from '../types';
 

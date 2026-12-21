@@ -13,5 +13,6 @@ overrides:
   source-map-js@>=1.0.0 <1.2.2: ^1.2.2
 
 allowBuilds:
+  better-sqlite3: true
   esbuild: true
   unrs-resolver: true

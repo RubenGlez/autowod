@@ -1,5 +1,5 @@
 import { appendFileSync } from 'fs';
-import { Page, ElementHandle } from 'puppeteer-core';
+import type { ElementHandle, Page } from 'playwright-core';
 import {
   ButtonText,
   DayPreference,
@@ -58,6 +58,7 @@ async function waitForSlots(page: Page, ms = 15000): Promise<boolean> {
       () =>
         !!document.querySelector('[data-magellan-destination]') ||
         document.body.innerText.includes('Disponible en'),
+      undefined,
       { timeout: ms, polling: 250 }
     )
     .then(() => true)
@@ -85,7 +86,7 @@ export async function goToNextDay(page: Page): Promise<void> {
     throw error;
   }
   await page.click('a.next');
-  await page.waitForNetworkIdle({ timeout: 5000 }).catch(() => {});
+  await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => {});
   await waitForSlots(page);
 }
 
@@ -241,12 +242,16 @@ export async function makeReservation(
   switch (state) {
     case 'Entrenar':
       await reservationButton.click();
-      await page.waitForNetworkIdle({ timeout: 5000 }).catch(() => {});
+      await page
+        .waitForLoadState('networkidle', { timeout: 5000 })
+        .catch(() => {});
       result.message = `✅ ${pageTitleText} - Successfully booked! 💪`;
       break;
     case 'Avisar':
       await reservationButton.click();
-      await page.waitForNetworkIdle({ timeout: 5000 }).catch(() => {});
+      await page
+        .waitForLoadState('networkidle', { timeout: 5000 })
+        .catch(() => {});
       result.message = `⏳ ${pageTitleText} - Added to waiting list. Fingers crossed! 🤞`;
       break;
     case 'Cambiar':

@@ -1,63 +1,36 @@
-import { existsSync } from 'fs';
-import { homedir } from 'os';
-import { join } from 'path';
-import {
-  Browser,
-  BrowserTag,
-  ChromeReleaseChannel,
-  computeSystemExecutablePath,
-  detectBrowserPlatform,
-  install,
-  resolveBuildId,
-} from '@puppeteer/browsers';
+import type { Browser } from 'playwright-core';
+import { isCI } from '../config';
 
-export interface ChromeLocation {
-  executablePath: string;
-  source: 'env' | 'system' | 'downloaded';
-}
-
-// Finds the Chrome to drive. GitHub's Ubuntu runners come with Google Chrome
-// installed, so nothing needs downloading or caching there; the same goes for
-// most desktops. Order: an explicit CHROME_PATH (or PUPPETEER_EXECUTABLE_PATH),
-// then the system's Chrome stable, and only if neither exists, a one-off
-// download of Chrome stable into ~/.cache/puppeteer.
-export async function resolveChrome(
-  env: NodeJS.ProcessEnv = process.env
-): Promise<ChromeLocation> {
-  const explicit = env.CHROME_PATH || env.PUPPETEER_EXECUTABLE_PATH;
-  if (explicit) {
-    if (existsSync(explicit))
-      return { executablePath: explicit, source: 'env' };
-    console.log('⚠️ Chrome not found at ' + explicit + ' — looking elsewhere.');
-  }
-
-  try {
-    const executablePath = computeSystemExecutablePath({
-      browser: Browser.CHROME,
-      channel: ChromeReleaseChannel.STABLE,
-    });
-    return { executablePath, source: 'system' };
-  } catch {
-    // Not installed in the usual place — fall through to a download.
-  }
-
-  const platform = detectBrowserPlatform();
-  if (!platform) {
-    throw new Error(
-      'Could not find Chrome on this machine. Install Google Chrome or set CHROME_PATH.'
-    );
-  }
-  console.log('🌐 No Chrome installed here — downloading Chrome stable...');
-  const buildId = await resolveBuildId(
-    Browser.CHROME,
-    platform,
-    BrowserTag.STABLE
+// One browser for every run: Camoufox, a Firefox build that spoofs WebGL,
+// canvas, fonts and the rest of the hardware fingerprint in C++. GitHub's
+// runners have no screen, so CI uses Camoufox's virtual display (Xvfb).
+export async function launchBrowser(): Promise<Browser> {
+  const headless: boolean | 'virtual' = process.env.DISPLAY
+    ? false
+    : isCI || process.platform === 'linux'
+      ? 'virtual'
+      : true;
+  console.log(
+    '🦊 Camoufox (' +
+      (headless === 'virtual'
+        ? 'virtual display'
+        : headless
+          ? 'headless'
+          : 'window') +
+      ')'
   );
-  const installed = await install({
-    browser: Browser.CHROME,
-    buildId,
-    platform,
-    cacheDir: join(homedir(), '.cache', 'puppeteer'),
+  // camoufox-js is ESM-only; a static import breaks under tsx's CJS loader
+  // (`import.meta.resolve`). Dynamic import loads the real ESM package.
+  const { Camoufox } = await import('camoufox-js');
+  return Camoufox({
+    os: 'linux',
+    locale: 'es-ES',
+    humanize: true,
+    disable_coop: true,
+    // Intentional: Cloudflare's Turnstile iframe cannot be clicked with COOP on.
+    i_know_what_im_doing: true,
+    headless,
+    window: [1280, 800],
+    geoip: false,
   });
-  return { executablePath: installed.executablePath, source: 'downloaded' };
 }

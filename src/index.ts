@@ -1,5 +1,5 @@
 import { appendFileSync } from 'fs';
-import { launch, Page } from 'puppeteer-core';
+import type { BrowserContext, Page } from 'playwright-core';
 import { EMAIL_INPUT, isLoginPage, login } from './services/auth';
 import { restoreSession, saveSession } from './services/session';
 import {
@@ -22,8 +22,7 @@ import {
   PREWARM_MS,
   sleepUntil,
 } from './services/timing';
-import { startVirtualDisplay } from './services/display';
-import { resolveChrome } from './services/browser';
+import { launchBrowser } from './services/browser';
 import {
   alreadyCheckedAfter,
   coveredDates,
@@ -32,7 +31,6 @@ import {
   updateState,
 } from './services/state';
 import {
-  isCI,
   baseUrl,
   email,
   password,
@@ -148,8 +146,8 @@ async function openLoginPage(
         (location.host.endsWith('.wodbuster.com') &&
           location.host !== 'www.wodbuster.com' &&
           !location.pathname.toLowerCase().startsWith('/account/')),
-      { timeout: 20000, polling: 500 },
-      EMAIL_INPUT
+      EMAIL_INPUT,
+      { timeout: 20000, polling: 500 }
     )
     .catch(() => {});
   if (isLoginPage(page.url())) return 'login form';
@@ -160,8 +158,8 @@ async function openLoginPage(
 // Forgets the restored cookies and logs in from scratch, exactly as before
 // AutoWOD remembered its browser.
 async function freshLogin(page: Page): Promise<void> {
-  const browser = page.browser();
-  await browser.deleteCookie(...(await browser.cookies())).catch(() => {});
+  const context = page.context();
+  await context.clearCookies().catch(() => {});
   if ((await openLoginPage(page)) === 'logged in') return;
   console.log('Logging in...');
   await login(page, email, password);
@@ -200,52 +198,27 @@ interface PassResult {
   nextOpening: number | null; // epoch ms, from WODBuster's countdown
 }
 
-// One go: start Chrome, log in (or reuse the remembered session), wait for
+// One go: start Camoufox, log in (or reuse the remembered session), wait for
 // the opening if there is one to wait for, book, and read when bookings open
 // next. Saves the state (bookings, learned opening) before returning.
-async function bookingPass(
-  waitUntil: number | null,
-  withWindow: boolean
-): Promise<PassResult> {
-  const chrome = await resolveChrome();
-  console.log(
-    '🌐 Using Chrome at ' + chrome.executablePath + ' (' + chrome.source + ')'
-  );
-  // Look like the ordinary Chrome this is: no faked User-Agent (a Windows
-  // Chrome 91 claim on a Linux Chrome is an easy bot tell), no automation
-  // flag. In GitHub Actions Chrome gets a virtual screen (Xvfb), so it runs
-  // with a real window instead of in headless mode.
-  const browser = await launch({
-    executablePath: chrome.executablePath,
-    headless: !withWindow,
-    slowMo: isCI ? 0 : 50,
-    defaultViewport: null,
-    ignoreDefaultArgs: ['--enable-automation'],
-    args: [
-      '--no-sandbox',
-      '--disable-setuid-sandbox',
-      '--disable-blink-features=AutomationControlled',
-      '--window-size=1280,800',
-      // WODBuster localizes from the browser language, and the fallback
-      // flow matches the booking buttons by their Spanish text.
-      '--lang=es-ES',
-      '--accept-lang=es-ES,es',
-    ],
-  });
+async function bookingPass(waitUntil: number | null): Promise<PassResult> {
+  const browser = await launchBrowser();
 
   let loggedIn = false;
   let state = loadState();
   const result: PassResult = { ok: false, nextOpening: null };
+  let context: BrowserContext | undefined;
   try {
     console.log('Creating new page...');
     const page = await browser.newPage();
+    context = page.context();
     const fingerprint = await page.evaluate(() => ({
       ua: navigator.userAgent,
       webdriver: navigator.webdriver,
       languages: navigator.languages.join(','),
     }));
     console.log(
-      `🌐 ${await browser.version()} ${withWindow ? 'with a (virtual) window' : 'headless'} — UA "${fingerprint.ua}", webdriver: ${fingerprint.webdriver}, languages: ${fingerprint.languages}`
+      `🦊 ${browser.version()} — UA "${fingerprint.ua}", webdriver: ${fingerprint.webdriver}, languages: ${fingerprint.languages}`
     );
     if (!fingerprint.languages.startsWith('es')) {
       await page.setExtraHTTPHeaders({ 'Accept-Language': 'es-ES,es;q=0.9' });
@@ -254,7 +227,7 @@ async function bookingPass(
     // The previous run's WODBuster cookies, if any: with them WODBuster
     // recognises this browser (no "new login" email), and if the session is
     // still good there's no login at all.
-    const restored = await restoreSession(browser, email, password);
+    const restored = await restoreSession(context, email, password);
     const landed = await openLoginPage(page);
     const where = new URL(page.url());
     if (landed === 'logged in') {
@@ -285,12 +258,10 @@ async function bookingPass(
       await ensureApiAccess(page);
     }
     loggedIn = true;
-    await saveSession(browser, email, password);
+    await saveSession(context, email, password);
 
     const covered = coveredDates(state);
-    const first = waitUntil
-      ? await waitForOpening(page, waitUntil)
-      : undefined;
+    const first = waitUntil ? await waitForOpening(page, waitUntil) : undefined;
     const dayResults = await book(page, { covered, first });
     reportResults(dayResults);
     state = updateState(
@@ -350,7 +321,7 @@ async function bookingPass(
   } finally {
     saveState(state);
     // Again after booking, in case WODBuster refreshed a cookie meanwhile.
-    if (loggedIn) await saveSession(browser, email, password);
+    if (loggedIn && context) await saveSession(context, email, password);
     await browser.close();
   }
   return result;
@@ -377,8 +348,6 @@ async function main() {
   }
 
   const scheduled = process.env.EVENT_NAME === 'schedule';
-  const stopDisplay = isCI ? await startVirtualDisplay() : null;
-  const withWindow = !isCI || !!process.env.DISPLAY;
   try {
     let waitUntil = parseWaitUntil(process.env.WAIT_UNTIL);
     for (let pass = 1; pass <= 2; pass++) {
@@ -397,7 +366,7 @@ async function main() {
         );
         await sleepUntil(prewarmAt);
       }
-      const { ok, nextOpening } = await bookingPass(waitUntil, withWindow);
+      const { ok, nextOpening } = await bookingPass(waitUntil);
       // A scheduled run that didn't know the opening yet (so it booked
       // straight away) stays for the opening when it's close enough.
       if (!ok || !scheduled || waitUntil || !nextOpening) break;
@@ -411,7 +380,6 @@ async function main() {
       waitUntil = nextOpening;
     }
   } finally {
-    stopDisplay?.();
     console.log('Script finished');
   }
 }

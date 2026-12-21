@@ -1,5 +1,4 @@
-import { spawnSync } from 'child_process';
-import { Page } from 'puppeteer-core';
+import type { Page } from 'playwright-core';
 
 // Since late November 2026 WODBuster sits behind a Cloudflare challenge
 // ("Un momento… Verificación de seguridad en curso") on its /athlete pages.
@@ -35,62 +34,6 @@ export async function isChallengePage(page: Page): Promise<boolean> {
     .catch(() => true); // mid-navigation: treat as "not through yet"
 }
 
-export interface WindowMetrics {
-  screenX: number;
-  screenY: number;
-  outerWidth: number;
-  outerHeight: number;
-  innerWidth: number;
-  innerHeight: number;
-}
-
-// Maps a viewport point to the virtual screen. Chrome's title bar and side
-// borders sit outside the viewport, so the click lands on the widget rather
-// than above it.
-export function viewportToScreen(
-  metrics: WindowMetrics,
-  x: number,
-  y: number
-): { x: number; y: number } {
-  const borderX = Math.max(0, (metrics.outerWidth - metrics.innerWidth) / 2);
-  const chromeY = Math.max(0, metrics.outerHeight - metrics.innerHeight);
-  return {
-    x: Math.round(metrics.screenX + borderX + x),
-    y: Math.round(metrics.screenY + chromeY + y),
-  };
-}
-
-function hasXdotool(): boolean {
-  return spawnSync('which', ['xdotool']).status === 0;
-}
-
-function xdotool(args: string[]): void {
-  const result = spawnSync('xdotool', args, { encoding: 'utf-8' });
-  if (result.status !== 0) {
-    throw new Error(
-      (result.stderr || result.stdout || 'xdotool failed').trim()
-    );
-  }
-}
-
-// OS-level click: Turnstile treats CDP mouse events as automation. xdotool
-// talks to the Xvfb display the same way a real pointer would.
-async function osClick(page: Page, x: number, y: number): Promise<void> {
-  const metrics = await page.evaluate(() => ({
-    screenX: window.screenX,
-    screenY: window.screenY,
-    outerWidth: window.outerWidth,
-    outerHeight: window.outerHeight,
-    innerWidth: window.innerWidth,
-    innerHeight: window.innerHeight,
-  }));
-  const start = viewportToScreen(metrics, x - 40, y - 15);
-  const end = viewportToScreen(metrics, x, y);
-  xdotool(['mousemove', '--sync', String(start.x), String(start.y)]);
-  xdotool(['mousemove', '--sync', String(end.x), String(end.y)]);
-  xdotool(['click', '--delay', '80', '1']);
-}
-
 async function clickTurnstile(page: Page): Promise<boolean> {
   for (const frame of page.frames()) {
     if (!frame.url().includes('challenges.cloudflare.com')) continue;
@@ -99,20 +42,20 @@ async function clickTurnstile(page: Page): Promise<boolean> {
     if (!box || box.width === 0) continue;
     const x = box.x + Math.min(30, box.width / 2);
     const y = box.y + box.height / 2;
-    if (process.env.DISPLAY && hasXdotool()) {
-      await osClick(page, x, y);
-    } else {
-      await page.mouse.move(x - 40, y - 15, { steps: 8 });
-      await page.mouse.move(x, y, { steps: 12 });
-      await page.mouse.click(x, y, { delay: 80 });
-    }
+    // Camoufox humanize turns this into a curved, human-like pointer path.
+    await page.mouse.move(x - 40, y - 15);
+    await page.mouse.move(x, y);
+    await page.mouse.click(x, y, { delay: 80 });
     return true;
   }
   return false;
 }
 
 async function cookieNames(page: Page): Promise<string> {
-  const cookies = await page.cookies().catch(() => []);
+  const cookies = await page
+    .context()
+    .cookies()
+    .catch(() => []);
   return cookies.map(c => c.name).join(', ') || 'none';
 }
 
@@ -147,7 +90,7 @@ export async function waitForChallengeToClear(
     await new Promise(r => setTimeout(r, 1500));
     if (!(await isChallengePage(page))) {
       await page
-        .waitForFunction(() => document.readyState !== 'loading', {
+        .waitForFunction(() => document.readyState !== 'loading', undefined, {
           timeout: 15000,
         })
         .catch(() => {});
@@ -166,10 +109,7 @@ export async function waitForChallengeToClear(
       const clicked = await clickTurnstile(page).catch(() => false);
       if (clicked) {
         sawWidget = true;
-        console.log(
-          '🖱️ Clicked the Cloudflare "verify you are human" box' +
-            (process.env.DISPLAY && hasXdotool() ? ' (OS click)' : '')
-        );
+        console.log('🖱️ Clicked the Cloudflare "verify you are human" box');
       }
     }
   }

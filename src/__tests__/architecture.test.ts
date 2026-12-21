@@ -32,22 +32,31 @@ describe('architecture rules', () => {
     ).toEqual([]);
   });
 
-  it('every waitForNetworkIdle call has a 5s timeout and swallows the timeout', () => {
+  it('every networkidle wait has a 5s timeout and swallows the timeout', () => {
     // WODBuster keeps long-polling connections open, so the network never goes idle.
-    const allowed =
-      /waitForNetworkIdle\(\{ timeout: 5000 \}\)\.catch\(\(\) => \{\}\)/;
-    const offenders = files.flatMap(f =>
-      f.text
-        .split('\n')
-        .filter(
-          line => line.includes('waitForNetworkIdle') && !allowed.test(line)
-        )
-        .map(line => `${f.name}: ${line.trim()}`)
-    );
+    const offenders = files.flatMap(f => {
+      const lines = f.text.split('\n');
+      return lines.flatMap((line, i) => {
+        if (!line.includes("waitForLoadState('networkidle'")) return [];
+        const window = lines.slice(i, i + 3).join(' ');
+        return /waitForLoadState\('networkidle', \{ timeout: 5000 \}\)/.test(
+          window
+        ) && window.includes('.catch(() => {})')
+          ? []
+          : [`${f.name}: ${line.trim()}`];
+      });
+    });
     expect(
       offenders,
-      'waitForNetworkIdle must be called as waitForNetworkIdle({ timeout: 5000 }).catch(() => {})'
+      "networkidle waits must be waitForLoadState('networkidle', { timeout: 5000 }).catch(() => {})"
     ).toEqual([]);
+  });
+
+  it('source files drive Camoufox through Playwright, not Puppeteer', () => {
+    const offenders = files
+      .filter(f => /from ['"]puppeteer/.test(f.text))
+      .map(f => f.name);
+    expect(offenders).toEqual([]);
   });
 
   it('src/gate.ts imports only node: builtins so the gate job needs no install', () => {

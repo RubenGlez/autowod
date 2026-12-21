@@ -6,7 +6,20 @@ import {
   scryptSync,
 } from 'crypto';
 import { existsSync, readFileSync, writeFileSync } from 'fs';
-import type { Browser, Cookie, CookieData } from 'puppeteer-core';
+import type { BrowserContext, Cookie } from 'playwright-core';
+
+// Cookies as saved in wodbuster-session.enc. Same shape as earlier Chrome
+// runs, so a file written then still restores.
+export interface CookieData {
+  name: string;
+  value: string;
+  domain: string;
+  path: string;
+  expires?: number;
+  httpOnly?: boolean;
+  secure?: boolean;
+  sameSite?: 'Strict' | 'Lax' | 'None';
+}
 
 // AutoWOD remembers its browser between runs: after logging in it keeps
 // WODBuster's cookies (the "remember this device" cookie and the session) in
@@ -147,7 +160,7 @@ function names(cookies: Array<{ name: string }>): string {
 // Puts the previous run's WODBuster cookies back into the browser. Returns
 // how many were restored (0 = start from scratch, as before).
 export async function restoreSession(
-  browser: Browser,
+  context: BrowserContext,
   email: string,
   password: string,
   file = SESSION_FILE
@@ -164,7 +177,7 @@ export async function restoreSession(
     return 0;
   }
   try {
-    await browser.setCookie(...saved.cookies);
+    await context.addCookies(saved.cookies);
   } catch (error) {
     console.log(
       "🍪 Couldn't restore the remembered browser (" +
@@ -187,13 +200,13 @@ export async function restoreSession(
 // Saves the browser's WODBuster cookies (encrypted) for the next run. Never
 // throws: remembering the browser is a nicety, not part of booking.
 export async function saveSession(
-  browser: Browser,
+  context: BrowserContext,
   email: string,
   password: string,
   file = SESSION_FILE
 ): Promise<void> {
   try {
-    const all = await browser.cookies();
+    const all = await context.cookies();
     const cookies = keepableCookies(all);
     if (cookies.length === 0) {
       console.log(

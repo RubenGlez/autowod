@@ -1,4 +1,4 @@
-import { Page } from 'puppeteer-core';
+import type { Page } from 'playwright-core';
 import { baseUrl } from '../config';
 import { describePage } from './diagnostics';
 
@@ -29,22 +29,24 @@ async function waitUntilMovedOn(
     // that doesn't exist in the browser.
     page
       .waitForFunction(
-        (start: string, gone: string, appear: string | null) =>
+        ([start, gone, appear]: [string, string, string | null]) =>
           location.href !== start ||
           !(document.querySelector(gone) as HTMLElement | null)?.offsetParent ||
           (appear !== null &&
             !!(document.querySelector(appear) as HTMLElement | null)
               ?.offsetParent),
-        { timeout: ms, polling: 500 },
-        startHref,
-        goneSelector,
-        appearSelector
+        [startHref, goneSelector, appearSelector] as [
+          string,
+          string,
+          string | null,
+        ],
+        { timeout: ms, polling: 500 }
       )
       .catch(() => {}),
   ]);
   // If a page load did start, let it get far enough to be usable.
   await page
-    .waitForFunction(() => document.readyState !== 'loading', {
+    .waitForFunction(() => document.readyState !== 'loading', undefined, {
       timeout: 15000,
     })
     .catch(() => {});
@@ -96,7 +98,7 @@ async function answerDeviceQuestion(page: Page): Promise<boolean> {
     '🖥️ The device question did not move on — opening the user area directly'
   );
   await page.goto(`${baseUrl}/user/`).catch(() => {});
-  await page.waitForNetworkIdle({ timeout: 5000 }).catch(() => {});
+  await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => {});
   return true;
 }
 
@@ -105,9 +107,12 @@ async function attemptLogin(
   email: string,
   password: string
 ): Promise<{ ok: boolean; askedAboutDevice: boolean }> {
-  await page.waitForSelector(EMAIL_INPUT, { visible: true, timeout: 30000 });
-  await page.type(EMAIL_INPUT, email);
-  await page.type(PASSWORD_INPUT, password);
+  await page.waitForSelector(EMAIL_INPUT, {
+    state: 'visible',
+    timeout: 30000,
+  });
+  await page.fill(EMAIL_INPUT, email);
+  await page.fill(PASSWORD_INPUT, password);
   await page.click(LOGIN_BUTTON);
   await waitUntilMovedOn(page, EMAIL_INPUT, DEVICE_CHOICE, 45000);
   const askedAboutDevice = await answerDeviceQuestion(page);
