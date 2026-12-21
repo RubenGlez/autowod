@@ -128,7 +128,7 @@ export function stateToButton(rawState: string): ButtonText | null {
   }
 }
 
-// Lower-case, no accents, single spaces: "Halterofilia " ~ "halterofília".
+// Lower-case, no accents, single spaces: "Endurance " ~ "endurance".
 export function looseText(value: string): string {
   return value
     .normalize('NFD')
@@ -219,8 +219,10 @@ async function callHandler<T>(
   const name = path.split('?')[0];
   if (
     res.mitigated ||
-    /<title>\s*(un momento|just a moment|attention required)/.test(head) ||
-    head.includes('challenge-platform/h/')
+    /<title>\s*(just a moment|attention required)/.test(head) ||
+    head.includes('challenge-platform/h/') ||
+    head.includes('_cf_chl_opt') ||
+    head.includes('cf-turnstile-response')
   ) {
     throw new ChallengeError(
       'Cloudflare answered ' +
@@ -373,6 +375,8 @@ export async function bookDayViaApi(
           ? '✅ ' + what + ' - Successfully booked! 💪'
           : '⏳ ' + what + ' - Added to waiting list. Fingers crossed! 🤞';
     } else if (
+      // WODBuster's handler answers in the language of the request; Chrome
+      // asks for the same language as the booking-button fallback.
       /ya estabas|ya estás|ya estas|apuntado a esta clase/i.test(msg)
     ) {
       result.state = 'Borrar';

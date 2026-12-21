@@ -228,8 +228,9 @@ async function bookingPass(
       '--disable-setuid-sandbox',
       '--disable-blink-features=AutomationControlled',
       '--window-size=1280,800',
-      // WODBuster localizes from the browser language, and the fallback
-      // flow matches the booking buttons by their Spanish text.
+      // WODBuster localizes from the browser language. The click-the-buttons
+      // fallback matches the booking controls by the labels WODBuster
+      // renders, so Chrome requests the language those labels use.
       '--lang=es-ES',
       '--accept-lang=es-ES,es',
     ],

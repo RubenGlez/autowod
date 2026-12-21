@@ -57,6 +57,7 @@ async function waitForSlots(page: Page, ms = 15000): Promise<boolean> {
     .waitForFunction(
       () =>
         !!document.querySelector('[data-magellan-destination]') ||
+        // Countdown shown on a day whose booking window is not open yet.
         document.body.innerText.includes('Disponible en'),
       { timeout: ms, polling: 250 }
     )

@@ -12,7 +12,7 @@ import {
 
 // Instants given in UTC; Madrid is UTC+1 in winter, UTC+2 in summer.
 const at = (iso: string) => new Date(iso);
-// What Osadía's countdown teaches: bookings open at 22:30.
+// What Osadia's countdown teaches: bookings open at 22:30.
 const op = (last: string, byWeekday: Record<string, string> = {}) => ({
   byWeekday,
   last,

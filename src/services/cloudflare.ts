@@ -2,10 +2,9 @@ import { Page } from 'puppeteer-core';
 import { solveChallengeWith2Captcha } from './captcha';
 
 // Since late November 2026 WODBuster sits behind a Cloudflare challenge
-// ("Un momento… Verificación de seguridad en curso") on its /user and
-// /athlete pages. These helpers spot it and, when it is showing, solve it
-// with 2Captcha. A page with no challenge is left alone and 2Captcha is
-// not called.
+// on its /user and /athlete pages. These helpers spot it and, when it is
+// showing, solve it with 2Captcha. A page with no challenge is left alone
+// and 2Captcha is not called.
 
 export class ChallengeError extends Error {
   constructor(message: string) {
@@ -22,13 +21,19 @@ export async function isChallengePage(page: Page): Promise<boolean> {
     .evaluate(() => {
       const title = document.title.toLowerCase();
       const text = (document.body?.innerText ?? '').toLowerCase();
+      // Language-independent signals from the live interstitial: the
+      // challenge options object, the Turnstile response field, and the
+      // widget host. English title and body checks cover a browser that
+      // is not asking for Spanish; the older challenge form ids stay for
+      // Cloudflare templates that still use them.
       return (
-        /un momento|just a moment|attention required|un instant/.test(title) ||
-        text.includes('verificación de seguridad en curso') ||
+        /just a moment|attention required/.test(title) ||
+        text.includes('performing security verification') ||
         text.includes('verifying you are human') ||
-        text.includes('verifica que eres un ser humano') ||
+        text.includes('verify you are human') ||
+        !!(window as unknown as { _cf_chl_opt?: unknown })._cf_chl_opt ||
         !!document.querySelector(
-          '#challenge-form, #challenge-stage, #challenge-running, #cf-challenge-running'
+          '#challenge-form, #challenge-stage, #challenge-running, #cf-challenge-running, input[name="cf-turnstile-response"], iframe[src*="challenges.cloudflare.com"], [id^="cf-chl-widget"]'
         )
       );
     })

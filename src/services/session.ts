@@ -12,7 +12,7 @@ import type { Browser, Cookie, CookieData } from 'puppeteer-core';
 // WODBuster's cookies (the "remember this device" cookie and the session) in
 // this file, which the workflow carries from one run to the next through the
 // Actions cache. Without it every run is a brand-new browser and WODBuster
-// emails the user about a "nuevo inicio de sesión" every day.
+// emails the user about a new login every day.
 //
 // Caches of a public repository can be restored by pull-request runs (forks
 // included), so the file is encrypted (AES-256-GCM) with a key derived from
