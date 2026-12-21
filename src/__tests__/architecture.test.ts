@@ -50,15 +50,15 @@ describe('architecture rules', () => {
     ).toEqual([]);
   });
 
-  it('src/services/browser.ts pins one Chrome build and ignores the runner Chrome', () => {
-    const browser = files.find(f => f.name === 'services/browser.ts')!;
-    expect(browser.text).toContain("CHROME_BUILD_ID = '158.0.8127.88'");
-    expect(
-      browser.text,
-      "browser.ts must not pick up GitHub's preinstalled Chrome"
-    ).not.toMatch(
-      /computeSystemExecutablePath|CHROME_PATH|PUPPETEER_EXECUTABLE_PATH/
+  it('daily-reservation.yml books on ubuntu-24.04, whose Google Chrome still clears Cloudflare', () => {
+    const workflow = readFileSync(
+      join(__dirname, '../../.github/workflows/daily-reservation.yml'),
+      'utf-8'
     );
+    const runners = [...workflow.matchAll(/^\s*runs-on:\s*(\S+)/gm)].map(
+      m => m[1]
+    );
+    expect(runners).toEqual(['ubuntu-24.04', 'ubuntu-24.04']);
   });
 
   it('src/gate.ts imports only node: builtins so the gate job needs no install', () => {

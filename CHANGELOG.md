@@ -38,7 +38,7 @@ AutoWOD 3 needs only your login (`EMAIL`, `PASSWORD`) and your class times (`MON
 - 2Captcha support: the `TWO_CAPTCHA_API_KEY` secret, the `@2captcha/captcha-solver` package and the login-page captcha interceptor. WODBuster dropped its login captcha in June 2026, and the interceptor would only have got in the way of Cloudflare's own check. If you set `TWO_CAPTCHA_API_KEY`, you can delete it.
 
 ### Fixed
-- AutoWOD pins Chrome for Testing 158.0.8127.88 instead of GitHub's preinstalled Chrome. After the 18 December 2026 runner image update, that preinstalled Chrome jumped from 158.0.8127.88 to 159.0.8154.58 and WODBuster's Cloudflare check stayed on "Un momento…" until the run gave up. The pinned build is downloaded once and kept in the Actions cache, so a later runner image cannot silently change the browser.
+- Daily bookings run on `ubuntu-24.04`. After GitHub's 18 December 2026 Ubuntu 26.04 image update, WODBuster's Cloudflare check stayed on "Un momento…" until the run gave up. Ubuntu 24.04 still ships Google Chrome 158.0.8127.88, the same browser that cleared the check on 16–17 December.
 - A run that waits for the opening now waits for the day that opens that night — the first day not open yet, which is the one WODBuster's countdown is for — even when that weekday isn't one you go to. Before, it skipped to the next chosen day, which opens on a later night: on 2026-12-15 (only Monday, Tuesday and Wednesday chosen) it waited for Monday 21 instead of Thursday 17, gave up 60 s after 22:30 and never used WODBuster's countdown.
 
 ## [2.2.0] - 2026-12-14
