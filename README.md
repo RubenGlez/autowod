@@ -120,7 +120,7 @@ Your login and class times are stored in your settings, so syncing never touches
 AutoWOD 3 is simpler: it finds out when your gym opens bookings and how far ahead, by itself, and needs only your login and your class times.
 
 - **Sync your copy** as above
-- **Delete the old settings** `AVAILABLE_DAYS`, `BOOKING_TIME`, `BOOKING_FREQUENCY`, `BOOKING_WEEKDAY` and the `TWO_CAPTCHA_API_KEY` secret if you have them. They're ignored, and each run's summary reminds you while they're still there
+- **Delete the old settings** `AVAILABLE_DAYS`, `BOOKING_TIME`, `BOOKING_FREQUENCY` and `BOOKING_WEEKDAY` if you have them. They're ignored, and each run's summary reminds you while they're still there
 - **Gyms that open the whole week at once** need nothing special any more
 - **Did you ever edit the workflow file** (`.github/workflows/daily-reservation.yml`), for example to change the schedule? Then **Sync fork** can't update it and you keep the old schedule. Click **Sync fork** and choose **Discard commits** (this throws away your own edits and makes your copy identical to AutoWOD; your secrets and variables stay), or delete your copy and fork it again (then add your secrets and variables again)
 
@@ -155,7 +155,7 @@ If you pause it while a run is already in progress, that run may switch it back 
 - If it was switched off before you updated, go to **Actions → Daily Reservation** and click **Enable workflow** once, then sync your copy
 
 **A run mentions a Cloudflare security check ("Un momento… Verificación de seguridad en curso")**
-- That's normal: WODBuster shows this check and AutoWOD gets past it by itself. If a run fails with `Cloudflare security check did not clear`, sync your copy and [open an issue](https://github.com/RubenGlez/autowod/issues) if it keeps happening
+- That's normal: WODBuster shows this check and AutoWOD gets past it by itself. If a run fails with `Cloudflare security check did not clear`, you can add a 2Captcha API key as the `TWO_CAPTCHA_API_KEY` repository secret so AutoWOD can solve the check. Sync your copy and [open an issue](https://github.com/RubenGlez/autowod/issues) if it keeps happening
 
 **"Could not find Chrome" error**
 - Sync your copy with the latest version. Don't change the workflow file

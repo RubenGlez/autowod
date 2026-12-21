@@ -140,11 +140,11 @@ jobs:
             ${{ vars.BOOKING_TIME && 'BOOKING_TIME' || '' }}
             ${{ vars.BOOKING_FREQUENCY && 'BOOKING_FREQUENCY' || '' }}
             ${{ vars.BOOKING_WEEKDAY && 'BOOKING_WEEKDAY' || '' }}
-            ${{ secrets.TWO_CAPTCHA_API_KEY && 'TWO_CAPTCHA_API_KEY' || '' }}
 
           # Secrets (sensitive — set in Settings → Secrets and variables → Actions → Secrets tab)
           EMAIL: ${{ secrets.EMAIL }}
           PASSWORD: ${{ secrets.PASSWORD }}
+          TWO_CAPTCHA_API_KEY: ${{ secrets.TWO_CAPTCHA_API_KEY }}
 
           # Variables (set in Settings → Secrets and variables → Actions → Variables tab)
           MONDAY: ${{ vars.MONDAY }}

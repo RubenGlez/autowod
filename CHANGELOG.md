@@ -20,7 +20,8 @@ AutoWOD 3 needs only your login (`EMAIL`, `PASSWORD`) and your class times (`MON
 - Forks that edited `daily-reservation.yml` don't get the new workflow through *Sync fork*: use *Discard commits* or fork again.
 
 ### Added
-- Each run's summary starts with **Your settings**: the days, times and classes as AutoWOD understood them, and the secrets as set/missing (never their values). It also lists old settings that are still set (`AVAILABLE_DAYS`, `BOOKING_TIME`, `BOOKING_FREQUENCY`, `BOOKING_WEEKDAY`, `TWO_CAPTCHA_API_KEY`) so you can delete them; they don't fail the run.
+- Optional 2Captcha solving for Cloudflare's full-page Managed Challenge: with `TWO_CAPTCHA_API_KEY` set, AutoWOD intercepts Turnstile Challenge parameters and submits a `TurnstileTaskProxyless` task. Without a key it still waits and clicks the checkbox. The interceptor is not installed when no key is set, so ordinary pages and a self-clearing check stay unchanged.
+- Each run's summary starts with **Your settings**: the days, times and classes as AutoWOD understood them, and the secrets as set/missing (never their values). It also lists old settings that are still set (`AVAILABLE_DAYS`, `BOOKING_TIME`, `BOOKING_FREQUENCY`, `BOOKING_WEEKDAY`) so you can delete them; they don't fail the run.
 - The results table shows the date of each day, marks days that aren't open yet as *🔒 Not open yet*, and lists anything you need to fix under *Needs your attention*.
 - A second scheduled run queued behind the one that already booked tonight's opening stops without opening a browser.
 

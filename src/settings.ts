@@ -27,7 +27,6 @@ export const OBSOLETE_SETTINGS = [
   'BOOKING_TIME',
   'BOOKING_FREQUENCY',
   'BOOKING_WEEKDAY',
-  'TWO_CAPTCHA_API_KEY',
 ];
 
 const WHERE_VARIABLES =
@@ -73,6 +72,7 @@ export function parseDaySetting(
 export interface Settings {
   email: string;
   password: string;
+  twoCaptchaApiKey: string;
   days: ReservationPreferences;
   invalid: Partial<Record<WeekDay, string>>; // day values it couldn't read
   errors: string[]; // the run can't go on: fails red
@@ -85,6 +85,7 @@ export function loadSettings(env: Env): Settings {
   const errors: string[] = [];
   const email = (env.EMAIL ?? '').trim();
   const password = env.PASSWORD ?? '';
+  const twoCaptchaApiKey = (env.TWO_CAPTCHA_API_KEY ?? '').trim();
   if (!email)
     errors.push(
       'The EMAIL secret is missing: add your WODBuster email under ' +
@@ -124,7 +125,7 @@ export function loadSettings(env: Env): Settings {
   const obsolete = OBSOLETE_SETTINGS.filter(
     n => listed.includes(n) || !!env[n]?.trim()
   );
-  return { email, password, days, invalid, errors, obsolete };
+  return { email, password, twoCaptchaApiKey, days, invalid, errors, obsolete };
 }
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -155,7 +156,9 @@ export function describeSettings(settings: Settings): string {
     'EMAIL: ' +
       secret(settings.email) +
       ' · PASSWORD: ' +
-      secret(settings.password),
+      secret(settings.password) +
+      ' · TWO_CAPTCHA_API_KEY: ' +
+      (settings.twoCaptchaApiKey ? '✅ set' : '— not set'),
     '',
   ];
   if (settings.errors.length > 0) {
