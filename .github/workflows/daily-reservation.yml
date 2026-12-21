@@ -85,11 +85,6 @@ jobs:
     concurrency:
       group: reservation-${{ github.event_name == 'schedule' && 'scheduled' || github.run_id }}
       cancel-in-progress: false
-    env:
-      # GitHub's Ubuntu runners already have Google Chrome; AutoWOD uses it
-      # (src/services/browser.ts) and only downloads one if it's missing.
-      PUPPETEER_SKIP_DOWNLOAD: 'true'
-
     steps:
       - name: 📥 Get latest code
         uses: actions/checkout@v6
@@ -125,6 +120,15 @@ jobs:
           key: wodbuster-session-${{ runner.os }}-${{ github.run_id }}
           restore-keys: |
             wodbuster-session-${{ runner.os }}-
+
+      # Pinned Chrome for Testing (src/services/browser.ts). GitHub's
+      # preinstalled Chrome changes with the runner image; this cache keeps
+      # the known-good build without downloading it on every run.
+      - name: 🌐 Restore Chrome
+        uses: actions/cache/restore@v5
+        with:
+          path: ~/.cache/puppeteer
+          key: chrome-${{ runner.os }}-158.0.8127.88
 
       # Sleeps (without a browser) until 5 minutes before the booking time,
       # logs in and gets past Cloudflare, then books the second the day opens.
@@ -169,3 +173,10 @@ jobs:
         with:
           path: wodbuster-session.enc
           key: wodbuster-session-${{ runner.os }}-${{ github.run_id }}
+
+      - name: 🌐 Cache Chrome
+        if: always()
+        uses: actions/cache/save@v5
+        with:
+          path: ~/.cache/puppeteer
+          key: chrome-${{ runner.os }}-158.0.8127.88

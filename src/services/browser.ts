@@ -1,63 +1,39 @@
-import { existsSync } from 'fs';
 import { homedir } from 'os';
 import { join } from 'path';
-import {
-  Browser,
-  BrowserTag,
-  ChromeReleaseChannel,
-  computeSystemExecutablePath,
-  detectBrowserPlatform,
-  install,
-  resolveBuildId,
-} from '@puppeteer/browsers';
+import { Browser, detectBrowserPlatform, install } from '@puppeteer/browsers';
+
+// Last Chrome that cleared WODBuster's Cloudflare check on GitHub's Ubuntu
+// runners (16–17 Dec 2026). GitHub's image updates move the preinstalled
+// Chrome on their own schedule, so AutoWOD always drives this pinned
+// Chrome for Testing build from ~/.cache/puppeteer.
+export const CHROME_BUILD_ID = '158.0.8127.88';
 
 export interface ChromeLocation {
   executablePath: string;
-  source: 'env' | 'system' | 'downloaded';
 }
 
-// Finds the Chrome to drive. GitHub's Ubuntu runners come with Google Chrome
-// installed, so nothing needs downloading or caching there; the same goes for
-// most desktops. Order: an explicit CHROME_PATH (or PUPPETEER_EXECUTABLE_PATH),
-// then the system's Chrome stable, and only if neither exists, a one-off
-// download of Chrome stable into ~/.cache/puppeteer.
-export async function resolveChrome(
-  env: NodeJS.ProcessEnv = process.env
-): Promise<ChromeLocation> {
-  const explicit = env.CHROME_PATH || env.PUPPETEER_EXECUTABLE_PATH;
-  if (explicit) {
-    if (existsSync(explicit))
-      return { executablePath: explicit, source: 'env' };
-    console.log('⚠️ Chrome not found at ' + explicit + ' — looking elsewhere.');
-  }
+function chromeCacheDir(): string {
+  return join(homedir(), '.cache', 'puppeteer');
+}
 
-  try {
-    const executablePath = computeSystemExecutablePath({
-      browser: Browser.CHROME,
-      channel: ChromeReleaseChannel.STABLE,
-    });
-    return { executablePath, source: 'system' };
-  } catch {
-    // Not installed in the usual place — fall through to a download.
-  }
-
+// Installs the pinned Chrome if it is not already in the cache, then
+// returns its executable. Same path on GitHub's runners and on a laptop.
+export async function resolveChrome(): Promise<ChromeLocation> {
   const platform = detectBrowserPlatform();
   if (!platform) {
     throw new Error(
-      'Could not find Chrome on this machine. Install Google Chrome or set CHROME_PATH.'
+      'Could not install Chrome ' +
+        CHROME_BUILD_ID +
+        ' on this machine (unsupported platform).'
     );
   }
-  console.log('🌐 No Chrome installed here — downloading Chrome stable...');
-  const buildId = await resolveBuildId(
-    Browser.CHROME,
-    platform,
-    BrowserTag.STABLE
-  );
+  console.log('🌐 Chrome ' + CHROME_BUILD_ID);
   const installed = await install({
     browser: Browser.CHROME,
-    buildId,
+    buildId: CHROME_BUILD_ID,
     platform,
-    cacheDir: join(homedir(), '.cache', 'puppeteer'),
+    cacheDir: chromeCacheDir(),
+    downloadProgressCallback: 'default',
   });
-  return { executablePath: installed.executablePath, source: 'downloaded' };
+  return { executablePath: installed.executablePath };
 }

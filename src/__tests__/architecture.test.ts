@@ -50,6 +50,17 @@ describe('architecture rules', () => {
     ).toEqual([]);
   });
 
+  it('src/services/browser.ts pins one Chrome build and ignores the runner Chrome', () => {
+    const browser = files.find(f => f.name === 'services/browser.ts')!;
+    expect(browser.text).toContain("CHROME_BUILD_ID = '158.0.8127.88'");
+    expect(
+      browser.text,
+      "browser.ts must not pick up GitHub's preinstalled Chrome"
+    ).not.toMatch(
+      /computeSystemExecutablePath|CHROME_PATH|PUPPETEER_EXECUTABLE_PATH/
+    );
+  });
+
   it('src/gate.ts imports only node: builtins so the gate job needs no install', () => {
     const gate = files.find(f => f.name === 'gate.ts')!;
     const specifiers = [

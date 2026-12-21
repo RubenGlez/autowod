@@ -23,7 +23,7 @@ import {
   sleepUntil,
 } from './services/timing';
 import { startVirtualDisplay } from './services/display';
-import { resolveChrome } from './services/browser';
+import { CHROME_BUILD_ID, resolveChrome } from './services/browser';
 import {
   alreadyCheckedAfter,
   coveredDates,
@@ -209,7 +209,7 @@ async function bookingPass(
 ): Promise<PassResult> {
   const chrome = await resolveChrome();
   console.log(
-    '🌐 Using Chrome at ' + chrome.executablePath + ' (' + chrome.source + ')'
+    '🌐 Using Chrome ' + CHROME_BUILD_ID + ' at ' + chrome.executablePath
   );
   // Look like the ordinary Chrome this is: no faked User-Agent (a Windows
   // Chrome 91 claim on a Linux Chrome is an easy bot tell), no automation
