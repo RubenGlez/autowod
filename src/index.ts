@@ -16,6 +16,7 @@ import {
 } from './services/api';
 import { APPROACH_MS, LearnedOpening, learnOpening } from './gate';
 import { ChallengeError, waitForChallengeToClear } from './services/cloudflare';
+import { installTurnstileInterceptor } from './services/captcha';
 import {
   madridClock,
   parseWaitUntil,
@@ -165,6 +166,7 @@ async function freshLogin(page: Page): Promise<void> {
   if ((await openLoginPage(page)) === 'logged in') return;
   console.log('Logging in...');
   await login(page, email, password);
+  await waitForChallengeToClear(page);
 }
 
 // Writes a line to the job summary (when there is one).
@@ -239,6 +241,9 @@ async function bookingPass(
   try {
     console.log('Creating new page...');
     const page = await browser.newPage();
+    // Must run before the first navigation: Cloudflare Challenge mode
+    // calls turnstile.render once, and the parameters are gone after that.
+    await installTurnstileInterceptor(page);
     const fingerprint = await page.evaluate(() => ({
       ua: navigator.userAgent,
       webdriver: navigator.webdriver,
@@ -271,6 +276,7 @@ async function bookingPass(
             ') — logging in from scratch.'
         );
         await freshLogin(page);
+        await waitForChallengeToClear(page);
         await ensureApiAccess(page);
       }
     } else if (landed === 'unknown' && restored > 0) {
@@ -278,10 +284,12 @@ async function bookingPass(
         `🔑 Unexpected page with the remembered browser (at ${where.host}${where.pathname}) — logging in from scratch.`
       );
       await freshLogin(page);
+      await waitForChallengeToClear(page);
       await ensureApiAccess(page);
     } else {
       console.log('Logging in...');
       await login(page, email, password);
+      await waitForChallengeToClear(page);
       await ensureApiAccess(page);
     }
     loggedIn = true;

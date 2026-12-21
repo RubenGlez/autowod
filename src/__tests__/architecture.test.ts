@@ -22,13 +22,13 @@ const files = sourceFiles(SRC).map(path => ({
 describe('architecture rules', () => {
   it('only src/settings.ts reads the user settings from the environment', () => {
     const userSetting =
-      /\benv(?:\.(?:EMAIL|PASSWORD|MONDAY|TUESDAY|WEDNESDAY|THURSDAY|FRIDAY|SATURDAY|SUNDAY)\b|\[)/;
+      /\benv(?:\.(?:EMAIL|PASSWORD|TWO_CAPTCHA_API_KEY|MONDAY|TUESDAY|WEDNESDAY|THURSDAY|FRIDAY|SATURDAY|SUNDAY)\b|\[)/;
     const offenders = files
       .filter(f => f.name !== 'settings.ts' && userSetting.test(f.text))
       .map(f => f.name);
     expect(
       offenders,
-      'user settings (EMAIL, PASSWORD, MONDAY..SUNDAY) are read only in src/settings.ts'
+      'user settings (EMAIL, PASSWORD, TWO_CAPTCHA_API_KEY, MONDAY..SUNDAY) are read only in src/settings.ts'
     ).toEqual([]);
   });
 

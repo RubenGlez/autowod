@@ -133,18 +133,19 @@ jobs:
           WAIT_UNTIL: ${{ needs.gate.outputs.wait_until }}
           OPENING_AT: ${{ needs.gate.outputs.opening_at }}
           EVENT_NAME: ${{ github.event_name }}
-          # Names (never values) of settings AutoWOD 3 no longer uses, so the
+          # Names (never values) of settings AutoWOD no longer uses, so the
           # summary can tell you they can be deleted.
           OBSOLETE_SETTINGS: >-
             ${{ vars.AVAILABLE_DAYS && 'AVAILABLE_DAYS' || '' }}
             ${{ vars.BOOKING_TIME && 'BOOKING_TIME' || '' }}
             ${{ vars.BOOKING_FREQUENCY && 'BOOKING_FREQUENCY' || '' }}
             ${{ vars.BOOKING_WEEKDAY && 'BOOKING_WEEKDAY' || '' }}
-            ${{ secrets.TWO_CAPTCHA_API_KEY && 'TWO_CAPTCHA_API_KEY' || '' }}
 
           # Secrets (sensitive — set in Settings → Secrets and variables → Actions → Secrets tab)
           EMAIL: ${{ secrets.EMAIL }}
           PASSWORD: ${{ secrets.PASSWORD }}
+          # 2Captcha API key, used only when Cloudflare shows its security check.
+          TWO_CAPTCHA_API_KEY: ${{ secrets.TWO_CAPTCHA_API_KEY }}
 
           # Variables (set in Settings → Secrets and variables → Actions → Variables tab)
           MONDAY: ${{ vars.MONDAY }}
