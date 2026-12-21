@@ -50,17 +50,6 @@ describe('architecture rules', () => {
     ).toEqual([]);
   });
 
-  it('daily-reservation.yml books on ubuntu-24.04, whose Google Chrome still clears Cloudflare', () => {
-    const workflow = readFileSync(
-      join(__dirname, '../../.github/workflows/daily-reservation.yml'),
-      'utf-8'
-    );
-    const runners = [...workflow.matchAll(/^\s*runs-on:\s*(\S+)/gm)].map(
-      m => m[1]
-    );
-    expect(runners).toEqual(['ubuntu-24.04', 'ubuntu-24.04']);
-  });
-
   it('src/gate.ts imports only node: builtins so the gate job needs no install', () => {
     const gate = files.find(f => f.name === 'gate.ts')!;
     const specifiers = [

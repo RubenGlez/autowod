@@ -31,7 +31,24 @@ export async function startVirtualDisplay(): Promise<(() => void) | null> {
 
   process.env.DISPLAY = display;
   console.log('🖥️ Virtual screen ' + display + ' started for Chrome.');
+  ensureXdotool();
   return () => {
     xvfb.kill();
   };
+}
+
+// GitHub's Ubuntu images ship Xvfb but not xdotool. The Cloudflare helper
+// uses xdotool for an OS-level click on the Turnstile box.
+function ensureXdotool(): void {
+  if (spawnSync('which', ['xdotool']).status === 0) return;
+  console.log('🖱️ Installing xdotool for the Cloudflare checkbox click...');
+  spawnSync('sudo', ['apt-get', 'update'], { stdio: 'inherit' });
+  const installed = spawnSync('sudo', ['apt-get', 'install', '-y', 'xdotool'], {
+    stdio: 'inherit',
+  });
+  if (installed.status !== 0 || spawnSync('which', ['xdotool']).status !== 0) {
+    console.log(
+      '⚠️ xdotool is not available — Cloudflare clicks will use the browser mouse.'
+    );
+  }
 }

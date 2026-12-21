@@ -23,10 +23,7 @@ permissions:
 jobs:
   gate:
     name: Decide whether to book now
-    # ubuntu-latest is Ubuntu 26.04, whose Dec 2026 image (Chrome 159) makes
-    # WODBuster's Cloudflare check stay on "Un momento…". Ubuntu 24.04 still
-    # ships Google Chrome 158, which cleared that check on 16–17 Dec.
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read
@@ -78,7 +75,7 @@ jobs:
     name: Book Workout Session
     needs: gate
     if: needs.gate.outputs.proceed == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     # Waits at most 5h for the booking time, plus a few minutes to book.
     timeout-minutes: 330
     # Only one scheduled booking job runs or waits at a time; a second run

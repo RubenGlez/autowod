@@ -22,8 +22,8 @@ importers:
         specifier: 3.2.6
         version: 3.2.6
       puppeteer-core:
-        specifier: 25.16.0
-        version: 25.16.0
+        specifier: npm:rebrowser-puppeteer-core@25.16.0
+        version: rebrowser-puppeteer-core@25.16.0
       tsx:
         specifier: ^4.22.3
         version: 4.22.3
@@ -1515,12 +1515,12 @@ packages:
     resolution: {integrity: sha512-vYt7UD1U9Wg6138shLtLOvdAu+8DsC/ilFtEVHcH+wydcSpNE20AfSOduf6MkRFahL5FY7X1oU7nKVZFtfq8Fg==}
     engines: {node: '>=6'}
 
-  puppeteer-core@25.16.0:
-    resolution: {integrity: sha512-VA5Pf54N8shfopNkZZXCdiiwfnnY8ZJYAMqFQRhlH5mGUhfwf53Ar770GPtdpTDLUqvQeYpIBtC9/G2Jij2IJw==}
-    engines: {node: '>=22.12.0'}
-
   queue-microtask@1.2.3:
     resolution: {integrity: sha512-NuaNSa6flKT5JaSYQzJok04JzTL1CA6aGhv5rfLW3PgqA+M2ChpZQnAC8h8i4ZFkBS8X5RqkDBHA7r4hej3K9A==}
+
+  rebrowser-puppeteer-core@25.16.0:
+    resolution: {integrity: sha512-qEi/ikiDwhNbLldn1fQt9faIuoxOWPe+SPsqsKL9HP/Gfxh86UQlBgMpCQhhnZv328CQqFGkUxd55Ket1EqvEQ==}
+    engines: {node: '>=22.12.0'}
 
   reflect.getprototypeof@1.0.10:
     resolution: {integrity: sha512-00o4I+DVrefhv+nX0ulyi3biSHCPDe+yLv5o/p6d/UVlirijB8E16FtfwSAi4g3tcqrQ4lRAqQSoFEZJehYEcw==}
@@ -3333,7 +3333,9 @@ snapshots:
 
   punycode@2.3.1: {}
 
-  puppeteer-core@25.16.0:
+  queue-microtask@1.2.3: {}
+
+  rebrowser-puppeteer-core@25.16.0:
     dependencies:
       '@puppeteer/browsers': 3.2.6
       chromium-bidi: 157.0.8090-0(devtools-protocol@0.0.1704951)
@@ -3346,8 +3348,6 @@ snapshots:
       - proxy-agent
       - utf-8-validate
       - yauzl
-
-  queue-microtask@1.2.3: {}
 
   reflect.getprototypeof@1.0.10:
     dependencies:
