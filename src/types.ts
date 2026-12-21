@@ -1,3 +1,6 @@
+// WODBuster booking-button labels. The click-the-buttons fallback reads
+// these strings from the page; the booking API maps its own state codes
+// onto the same labels so the rest of AutoWOD stays unchanged.
 export type ButtonText =
   | 'Borrar'
   | 'Finalizada'

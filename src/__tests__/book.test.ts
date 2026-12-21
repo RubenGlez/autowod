@@ -96,7 +96,7 @@ describe('bookViaApi — scanning ahead', () => {
     vi.setSystemTime(new Date('2026-12-14T10:00:00Z'));
     vi.spyOn(console, 'log').mockImplementation(() => {});
     const { page, calls } = fakePage({
-      [day('2026-12-14')]: classes(['WOD', 'Halterofilia']),
+      [day('2026-12-14')]: classes(['WOD', 'Weights']),
     });
     const results = await bookViaApi(page, {
       ...none,
@@ -105,7 +105,7 @@ describe('bookViaApi — scanning ahead', () => {
     expect(calls.some(c => c.startsWith('Calendario_'))).toBe(false);
     expect(results[0].result.success).toBe(false);
     expect(results[0].result.problem).toMatch(
-      /No "Yoga" class at 18:30 .* there is: WOD, Halterofilia\. Nothing was booked: fix the class name in MONDAY/
+      /No "Yoga" class at 18:30 .* there is: WOD, Weights\. Nothing was booked: fix the class name in MONDAY/
     );
   });
 
@@ -114,11 +114,11 @@ describe('bookViaApi — scanning ahead', () => {
     vi.setSystemTime(new Date('2026-12-14T10:00:00Z'));
     vi.spyOn(console, 'log').mockImplementation(() => {});
     const { page, calls } = fakePage({
-      [day('2026-12-14')]: classes(['WOD', 'Halterofilia']),
+      [day('2026-12-14')]: classes(['WOD', 'Weights']),
     });
     const results = await bookViaApi(page, {
       ...none,
-      monday: pref('18:30', 'halterofilia'),
+      monday: pref('18:30', 'weights'),
     });
     expect(calls).toContain(
       'Calendario_Inscribir.ashx?id=101&ticks=' +

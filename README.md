@@ -30,7 +30,7 @@ In your copy, open the **Actions** tab. If GitHub asks, click **I understand my 
 
 ### 3. Create a 2Captcha account
 
-WODBuster shows a short security check ("Un momento…") before the booking pages. AutoWOD uses [2Captcha](https://2captcha.com/) to get past that check.
+WODBuster shows a short security check before the booking pages. AutoWOD uses [2Captcha](https://2captcha.com/) to get past that check.
 
 1. Go to [https://2captcha.com/](https://2captcha.com/) and create an account
 2. Add a small balance — a couple of dollars is enough. Each check costs a fraction of a cent (about $1.45 per 1,000 checks), so that credit lasts months or even years
@@ -176,14 +176,14 @@ If you pause it while a run is already in progress, that run may switch it back 
 - GitHub switches off scheduled workflows in copies that have had no activity for 60 days. AutoWOD now keeps itself switched on, so you don't need to do anything
 - If it was switched off before you updated, go to **Actions → Daily Reservation** and click **Enable workflow** once, then sync your copy
 
-**A run mentions a Cloudflare security check ("Un momento… Verificación de seguridad en curso")**
+**A run mentions a Cloudflare security check**
 - That's normal: WODBuster shows this check and AutoWOD gets past it with 2Captcha. If a run fails with `Cloudflare security check did not clear`, check that `TWO_CAPTCHA_API_KEY` is set and that your 2Captcha account still has credit. Sync your copy and [open an issue](https://github.com/RubenGlez/autowod/issues) if it keeps happening
 
 **"Could not find Chrome" error**
 - Sync your copy with the latest version. Don't change the workflow file
 
 **Does WODBuster email me about a new login every day?**
-- It shouldn't. AutoWOD remembers its browser between runs, so WODBuster recognises it instead of emailing you about a "nuevo inicio de sesión" every day. There's nothing to configure. You may still get the email now and then, for example the first time after an update or after you change your password
+- It shouldn't. AutoWOD remembers its browser between runs, so WODBuster recognises it instead of emailing you about a new login every day. There's nothing to configure. You may still get the email now and then, for example the first time after an update or after you change your password
 - What it remembers is locked with your password, so nobody else can use it
 
 **My gym opens the whole week at once, or not at 22:30**

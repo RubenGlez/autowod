@@ -13,7 +13,7 @@ AutoWOD 4 needs your WODBuster login (`EMAIL`, `PASSWORD`), a 2Captcha API key (
 - `TWO_CAPTCHA_API_KEY` is required again. WODBuster's Cloudflare security check now blocks GitHub's computers unless the check is solved, so a missing key fails the run (red) with a message that says where to add it. 2Captcha is called only when that check is actually showing.
 
 ### Added
-- AutoWOD solves WODBuster's Cloudflare security check ("Un momento…") with 2Captcha. A couple of dollars of 2Captcha credit lasts a long time at about $1.45 per 1,000 checks.
+- AutoWOD solves WODBuster's Cloudflare security check with 2Captcha. A couple of dollars of 2Captcha credit lasts a long time at about $1.45 per 1,000 checks.
 
 ## [3.0.0] - Unreleased
 
@@ -40,7 +40,7 @@ AutoWOD 3 needs only your login (`EMAIL`, `PASSWORD`) and your class times (`MON
 - The login page no longer waits for every script on it to finish loading.
 
 ### Added
-- AutoWOD remembers its browser between runs, so WODBuster stops emailing you about a new login ("nuevo inicio de sesión") every day. After logging in it keeps WODBuster's cookies (not Cloudflare's) in `wodbuster-session.enc`, encrypted with a key derived from your `PASSWORD` and `EMAIL`, and the workflow carries the file to the next run through the Actions cache. The next run restores them and skips the login if the session is still valid. Nothing to configure; if the file can't be read (e.g. you changed your password) AutoWOD just logs in as before.
+- AutoWOD remembers its browser between runs, so WODBuster stops emailing you about a new login every day. After logging in it keeps WODBuster's cookies (not Cloudflare's) in `wodbuster-session.enc`, encrypted with a key derived from your `PASSWORD` and `EMAIL`, and the workflow carries the file to the next run through the Actions cache. The next run restores them and skips the login if the session is still valid. Nothing to configure; if the file can't be read (e.g. you changed your password) AutoWOD just logs in as before.
 - The schedule keeps itself switched on: each run re-enables the workflow through GitHub's API, so GitHub's 60-day inactivity rule doesn't switch it off in your fork.
 - AutoWOD drives the Google Chrome that GitHub's Ubuntu machines already have, through `puppeteer-core`, instead of downloading Puppeteer's own Chrome (and a headless shell nobody used) on every run. It downloads Chrome stable only if none is installed. The *Install Chrome for Puppeteer* step is gone.
 
@@ -53,7 +53,7 @@ AutoWOD 3 needs only your login (`EMAIL`, `PASSWORD`) and your class times (`MON
 ## [2.2.0] - 2026-12-14
 
 ### Fixed
-- Bookings work again. Since 27 November 2026 WODBuster's booking pages sit behind a Cloudflare check ("Un momento… Verificación de seguridad en curso"), and every run failed with no classes found. AutoWOD now runs an ordinary Chrome instead of one disguised as Chrome 91 on Windows: no faked User-Agent, no automation flag, and a real (virtual) window on GitHub's machines instead of headless mode. It waits for the check to clear and ticks the "verify you are human" box when one appears (#44).
+- Bookings work again. Since 27 November 2026 WODBuster's booking pages sit behind a Cloudflare check, and every run failed with no classes found. AutoWOD now runs an ordinary Chrome instead of one disguised as Chrome 91 on Windows: no faked User-Agent, no automation flag, and a real (virtual) window on GitHub's machines instead of headless mode. It waits for the check to clear and ticks the "verify you are human" box when one appears (#44).
 - The 2Captcha helper no longer loads when no `TWO_CAPTCHA_API_KEY` is set. It took over Cloudflare's own check, which then could never clear (#44).
 - `pnpm audit` passes again: `ws` (pulled in by Puppeteer) is pinned to a patched release (#44).
 
@@ -73,7 +73,7 @@ AutoWOD 3 needs only your login (`EMAIL`, `PASSWORD`) and your class times (`MON
 - Classes whose workout is already published can be booked. A "Wod" button that shows the workout sits before the booking button, and the bot was reading it as the booking state.
 
 ### Added
-- "No avisar" is recognised as already being on the waiting list, so it counts as waitlisted instead of showing an empty message.
+- The waiting-list cancel control is recognised as already being on the waiting list, so it counts as waitlisted instead of showing an empty message.
 - "No reservation slot found" now lists the slots the page does show, and an unexpected button text is reported by name.
 
 ## [2.1.2] - 2026-11-18
