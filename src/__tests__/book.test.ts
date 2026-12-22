@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Page } from 'puppeteer-core';
-import { bookViaApi, findNextOpening } from '../services/api';
+import {
+  BOOKING_RETRIES,
+  bookDayViaApi,
+  bookViaApi,
+  findNextOpening,
+} from '../services/api';
 import { ReservationPreferences } from '../types';
 
 const ORIGIN = 'https://osadia.wodbuster.com';
@@ -126,6 +131,167 @@ describe('bookViaApi — scanning ahead', () => {
         '&connectionId='
     );
     expect(results[0].result.success).toBe(true);
+  });
+});
+
+const CALENDAR_UPDATED =
+  'Hemos actualizado el calendario. Vuelve a intentarlo. Si alguna opción sigue sin funcionar, recarga la página.';
+
+function classDay(
+  id: number,
+  state = 'Inscribible',
+  booked = 0
+): Record<string, unknown> {
+  return {
+    Data: [
+      {
+        Hora: '18:30:00',
+        Valores: [
+          {
+            TipoEstado: state,
+            Valor: {
+              Id: id,
+              Nombre: 'WOD',
+              HoraComienzo: '18:30:00',
+              Plazas: 16,
+              AtletasEntrenando: Array.from({ length: booked }, () => ({})),
+            },
+          },
+        ],
+      },
+    ],
+  };
+}
+
+// LoadClass answers from `loads` in order (the last one repeats). Booking
+// answers from `books` in order.
+function scriptedPage(loads: unknown[], books: unknown[]) {
+  const calls: string[] = [];
+  let loadAt = 0;
+  let bookAt = 0;
+  const page = {
+    url: () => ORIGIN + '/athlete/reservas.aspx',
+    evaluate: async (_fn: unknown, url: string) => {
+      const path = url.replace(ORIGIN + '/athlete/handlers/', '');
+      calls.push(path);
+      if (path.startsWith('Calendario_Inscribir')) {
+        const body = books[Math.min(bookAt, books.length - 1)];
+        bookAt++;
+        return json(body);
+      }
+      const body = loads[Math.min(loadAt, loads.length - 1)];
+      loadAt++;
+      return json(body);
+    },
+  };
+  return { page: page as unknown as Page, calls };
+}
+
+describe('bookDayViaApi — try again after a calendar update', () => {
+  const monday = new Date('2026-12-14T00:00:00Z');
+
+  it('reloads the day and books with the fresh class id', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const { page, calls } = scriptedPage(
+      [classDay(11), classDay(99)],
+      [
+        { Res: { EsCorrecto: false, ErrorMsg: CALENDAR_UPDATED } },
+        { Res: { EsCorrecto: true } },
+      ]
+    );
+    const { result } = await bookDayViaApi(page, ORIGIN, monday, pref('18:30'));
+    expect(result.success).toBe(true);
+    expect(result.problem).toBeUndefined();
+    expect(calls.filter(c => c.startsWith('LoadClass'))).toHaveLength(2);
+    expect(calls).toContain(
+      'Calendario_Inscribir.ashx?id=11&ticks=' +
+        day('2026-12-14') +
+        '&connectionId='
+    );
+    expect(calls).toContain(
+      'Calendario_Inscribir.ashx?id=99&ticks=' +
+        day('2026-12-14') +
+        '&connectionId='
+    );
+  });
+
+  it('treats an already-booked answer after a retry as booked', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const { page } = scriptedPage(
+      [classDay(11), classDay(11, 'Borrable', 1)],
+      [{ Res: { EsCorrecto: false, ErrorMsg: CALENDAR_UPDATED } }]
+    );
+    const { result } = await bookDayViaApi(page, ORIGIN, monday, pref('18:30'));
+    expect(result.state).toBe('Borrar');
+    expect(result.problem).toBeUndefined();
+    expect(result.message).toMatch(/already booked/);
+  });
+
+  it('treats an already-booked refusal as booked without retrying', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const { page, calls } = scriptedPage(
+      [classDay(11)],
+      [
+        {
+          Res: {
+            EsCorrecto: false,
+            ErrorMsg: 'Ya estabas apuntado a esta clase',
+          },
+        },
+      ]
+    );
+    const { result } = await bookDayViaApi(page, ORIGIN, monday, pref('18:30'));
+    expect(result.state).toBe('Borrar');
+    expect(
+      calls.filter(c => c.startsWith('Calendario_Inscribir'))
+    ).toHaveLength(1);
+  });
+
+  it('gives up after a bounded number of try-again refusals and asks later runs to retry', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const refuse = { Res: { EsCorrecto: false, ErrorMsg: CALENDAR_UPDATED } };
+    const { page, calls } = scriptedPage(
+      [classDay(11)],
+      [refuse, refuse, refuse, refuse]
+    );
+    const { result } = await bookDayViaApi(page, ORIGIN, monday, pref('18:30'));
+    expect(result.success).toBe(false);
+    expect(result.retry).toBe(true);
+    expect(result.problem).toMatch(/actualizado el calendario/);
+    expect(
+      calls.filter(c => c.startsWith('Calendario_Inscribir'))
+    ).toHaveLength(BOOKING_RETRIES + 1);
+  });
+
+  it('does not retry a refusal that is not asking to try again', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const { page, calls } = scriptedPage(
+      [classDay(11)],
+      [{ Res: { EsCorrecto: false, ErrorMsg: 'No te quedan bonos' } }]
+    );
+    const { result } = await bookDayViaApi(page, ORIGIN, monday, pref('18:30'));
+    expect(result.retry).toBeUndefined();
+    expect(result.problem).toMatch(/No te quedan bonos/);
+    expect(
+      calls.filter(c => c.startsWith('Calendario_Inscribir'))
+    ).toHaveLength(1);
+  });
+
+  it('does not count a past NoPuntuable class as a booking problem', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-21T21:30:00Z')); // 22:30 Madrid
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const { page, calls } = scriptedPage([classDay(7, 'NoPuntuable', 16)], []);
+    const { result } = await bookDayViaApi(
+      page,
+      ORIGIN,
+      new Date('2026-12-21T00:00:00Z'),
+      pref('18:30')
+    );
+    expect(result.state).toBe('Finalizada');
+    expect(result.problem).toBeUndefined();
+    expect(result.message).toMatch(/already finished/);
+    expect(calls.some(c => c.startsWith('Calendario_'))).toBe(false);
   });
 });
 

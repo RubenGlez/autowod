@@ -28,6 +28,7 @@ import { resolveChrome } from './services/browser';
 import {
   alreadyCheckedAfter,
   coveredDates,
+  hasPendingRetry,
   loadState,
   saveState,
   updateState,
@@ -297,9 +298,7 @@ async function bookingPass(
     await saveSession(browser, email, password);
 
     const covered = coveredDates(state);
-    const first = waitUntil
-      ? await waitForOpening(page, waitUntil)
-      : undefined;
+    const first = waitUntil ? await waitForOpening(page, waitUntil) : undefined;
     const dayResults = await book(page, { covered, first });
     reportResults(dayResults);
     state = updateState(
@@ -307,6 +306,16 @@ async function bookingPass(
       dayResults.map(({ result }) => ({ date: result.date, result }))
     );
     result.ok = true;
+    // A leftover booking problem fails the job (red). A later pass in the
+    // same run can still clear it, so this follows the latest results.
+    if (dayResults.some(({ result: r }) => r.problem)) {
+      console.error(
+        '❌ A chosen class was not booked. See "Needs your attention" above.'
+      );
+      process.exitCode = 1;
+    } else {
+      process.exitCode = 0;
+    }
 
     // When do bookings open next? Learned every time, so a gym that changes
     // its opening time is followed. Never fails the run.
@@ -376,7 +385,7 @@ async function main() {
   if (!checkSettings()) return;
 
   const openingAt = parseWaitUntil(process.env.OPENING_AT);
-  if (alreadyCheckedAfter(state, openingAt)) {
+  if (alreadyCheckedAfter(state, openingAt) && !hasPendingRetry(state)) {
     console.log(
       '✅ An earlier run already went through the classes after ' +
         madridClock(openingAt as number) +

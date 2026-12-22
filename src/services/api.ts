@@ -7,7 +7,7 @@ import {
   WeekDay,
 } from '../types';
 import { SCAN_DAYS } from '../settings';
-import { gymToday } from './date';
+import { classHasStarted, gymToday } from './date';
 import { ChallengeError } from './cloudflare';
 import { goToReservations } from './reservation';
 import {
@@ -20,6 +20,10 @@ import {
   sleep,
   sleepUntil,
 } from './timing';
+
+// First try plus this many reloads when WODBuster asks to try again.
+export const BOOKING_RETRIES = 3;
+export const BOOKING_RETRY_PAUSE_MS = 400;
 
 // Books through the same JSON handlers WODBuster's own reservations page
 // calls, from inside the logged-in page (so the request carries the session
@@ -126,6 +130,23 @@ export function stateToButton(rawState: string): ButtonText | null {
     default:
       return null;
   }
+}
+
+// WODBuster's handler answers in the language of the request; Chrome asks
+// for the same language as the booking-button fallback.
+export function isAlreadyBookedMessage(msg: string): boolean {
+  return /ya estabas|ya estás|ya estas|apuntado a esta clase|already booked|already signed up/i.test(
+    msg
+  );
+}
+
+// Messages that tell the athlete to try again or reload, such as the
+// calendar having been updated. Not a Cloudflare challenge: WODBuster
+// answered JSON with EsCorrecto false.
+export function isRetryableRefusal(msg: string): boolean {
+  return /vuelve a intentarlo|try again|actualizado el calendario|calendar (has been |was )?updated|recarga la p[aá]gina|reload the page/i.test(
+    msg
+  );
 }
 
 // Lower-case, no accents, single spaces: "Endurance " ~ "endurance".
@@ -270,149 +291,197 @@ export async function bookDayViaApi(
   const label = weekDay.charAt(0).toUpperCase() + weekDay.slice(1) + ' ' + date;
 
   const ticks = Math.floor(day.getTime() / 1000);
-  const schedule = prefetched ?? (await loadDay(page, origin, day));
-  const classes = parseDay(schedule);
+  let schedule = prefetched ?? (await loadDay(page, origin, day));
+  let lastId: number | null = null;
 
-  if (classes.length === 0) {
-    const opensIn = schedule.SegundosHastaPublicacion ?? 0;
-    return {
-      result: {
-        success: false,
-        message:
-          '🔒 ' +
+  for (let attempt = 0; attempt <= BOOKING_RETRIES; attempt++) {
+    if (attempt > 0) {
+      await sleep(BOOKING_RETRY_PAUSE_MS);
+      schedule = await loadDay(page, origin, day);
+    }
+    const classes = parseDay(schedule);
+
+    if (classes.length === 0) {
+      const opensIn = schedule.SegundosHastaPublicacion ?? 0;
+      return {
+        result: {
+          success: false,
+          message:
+            '🔒 ' +
+            label +
+            ' is not open for booking yet' +
+            (opensIn > 0
+              ? ' (opens in ' + Math.round(opensIn / 60) + ' min)'
+              : ''),
+          weekDay,
+          date,
+          time,
+        },
+        open: false,
+      };
+    }
+
+    const { match, others } = pickClass(classes, time, className);
+    if (!match) {
+      const there = classes
+        .map(c => c.start + ' ' + c.name + ' (' + c.rawState + ')')
+        .join(', ');
+      const problem =
+        others.length > 0
+          ? 'No "' +
+            className +
+            '" class at ' +
+            time +
+            ' on ' +
+            label +
+            ' — at ' +
+            time +
+            ' there is: ' +
+            others.join(', ') +
+            '. Nothing was booked: fix the class name in ' +
+            weekDay.toUpperCase() +
+            ', or leave just the time.'
+          : 'No class at ' +
+            time +
+            ' on ' +
+            label +
+            '. Nothing was booked. That day has: ' +
+            there;
+      return {
+        result: {
+          success: false,
+          message: '🔍 ' + problem,
+          weekDay,
+          date,
+          time,
+          problem,
+        },
+        open: true,
+      };
+    }
+
+    if (lastId !== null && match.id !== lastId) {
+      console.log(
+        '🔁 ' +
           label +
-          ' is not open for booking yet' +
-          (opensIn > 0
-            ? ' (opens in ' + Math.round(opensIn / 60) + ' min)'
-            : ''),
-        weekDay,
-        date,
-        time,
-      },
-      open: false,
-    };
-  }
+          ' class id changed from ' +
+          lastId +
+          ' to ' +
+          match.id +
+          ' after reloading the day.'
+      );
+    }
+    lastId = match.id;
 
-  const { match, others } = pickClass(classes, time, className);
-  if (!match) {
-    const there = classes
-      .map(c => c.start + ' ' + c.name + ' (' + c.rawState + ')')
-      .join(', ');
-    const problem =
-      others.length > 0
-        ? 'No "' +
-          className +
-          '" class at ' +
-          time +
-          ' on ' +
-          label +
-          ' — at ' +
-          time +
-          ' there is: ' +
-          others.join(', ') +
-          '. Nothing was booked: fix the class name in ' +
-          weekDay.toUpperCase() +
-          ', or leave just the time.'
-        : 'No class at ' +
-          time +
-          ' on ' +
-          label +
-          '. Nothing was booked. That day has: ' +
-          there;
-    return {
-      result: {
-        success: false,
-        message: '🔍 ' + problem,
-        weekDay,
-        date,
-        time,
-        problem,
-      },
-      open: true,
-    };
-  }
-
-  const state = stateToButton(match.rawState);
-  const what = label + ' ' + match.start + ' ' + match.name;
-  const places =
-    match.capacity !== null && match.booked !== null
-      ? ' [' + match.booked + '/' + match.capacity + ']'
-      : '';
-  const result: ReservationResult = {
-    success: false,
-    message: '',
-    weekDay,
-    date,
-    time,
-    state: state ?? undefined,
-  };
-
-  if (state === 'Entrenar' || state === 'Avisar') {
-    const handler =
-      state === 'Entrenar'
-        ? 'Calendario_Inscribir.ashx'
-        : 'Calendario_Avisar.ashx';
-    console.log(
-      '📤 ' +
-        what +
-        places +
-        ' — sending the ' +
-        (state === 'Entrenar' ? 'booking' : 'waiting-list') +
-        ' request at ' +
-        madridClock(Date.now())
-    );
-    const answer = await callHandler<WireAction>(
-      page,
-      origin,
-      handler + '?id=' + match.id + '&ticks=' + ticks + '&connectionId='
-    );
-    const res = answer.Res ?? answer;
-    const msg = (res.ErrorMsg || res.Error || '').trim();
-    if (res.EsCorrecto) {
-      result.success = true;
-      result.message =
-        state === 'Entrenar'
-          ? '✅ ' + what + ' - Successfully booked! 💪'
-          : '⏳ ' + what + ' - Added to waiting list. Fingers crossed! 🤞';
-    } else if (
-      // WODBuster's handler answers in the language of the request; Chrome
-      // asks for the same language as the booking-button fallback.
-      /ya estabas|ya estás|ya estas|apuntado a esta clase/i.test(msg)
+    let state = stateToButton(match.rawState);
+    const what = label + ' ' + match.start + ' ' + match.name;
+    const places =
+      match.capacity !== null && match.booked !== null
+        ? ' [' + match.booked + '/' + match.capacity + ']'
+        : '';
+    // After the class has started, WODBuster can report NoPuntuable (the
+    // session is no longer scored) instead of Finalizada. That is a past
+    // class, not a booking failure.
+    if (
+      !state &&
+      match.rawState.toLowerCase() === 'nopuntuable' &&
+      classHasStarted(date, match.start)
     ) {
-      result.state = 'Borrar';
-      result.message = 'ℹ️ ' + what + " - You're already booked";
-    } else {
+      state = 'Finalizada';
+    }
+    const result: ReservationResult = {
+      success: false,
+      message: '',
+      weekDay,
+      date,
+      time,
+      state: state ?? undefined,
+    };
+
+    if (state === 'Entrenar' || state === 'Avisar') {
+      const handler =
+        state === 'Entrenar'
+          ? 'Calendario_Inscribir.ashx'
+          : 'Calendario_Avisar.ashx';
+      console.log(
+        '📤 ' +
+          what +
+          places +
+          ' — sending the ' +
+          (state === 'Entrenar' ? 'booking' : 'waiting-list') +
+          ' request at ' +
+          madridClock(Date.now())
+      );
+      const answer = await callHandler<WireAction>(
+        page,
+        origin,
+        handler + '?id=' + match.id + '&ticks=' + ticks + '&connectionId='
+      );
+      const res = answer.Res ?? answer;
+      const msg = (res.ErrorMsg || res.Error || '').trim();
+      if (res.EsCorrecto) {
+        result.success = true;
+        result.message =
+          state === 'Entrenar'
+            ? '✅ ' + what + ' - Successfully booked! 💪'
+            : '⏳ ' + what + ' - Added to waiting list. Fingers crossed! 🤞';
+        return { result, open: true };
+      }
+      if (isAlreadyBookedMessage(msg)) {
+        result.state = 'Borrar';
+        result.message = 'ℹ️ ' + what + " - You're already booked";
+        return { result, open: true };
+      }
+      if (isRetryableRefusal(msg) && attempt < BOOKING_RETRIES) {
+        console.log(
+          '↻ ' +
+            what +
+            places +
+            ' — WODBuster asked to try again (' +
+            msg +
+            '). Reloading that day (' +
+            (attempt + 1) +
+            '/' +
+            BOOKING_RETRIES +
+            ').'
+        );
+        continue;
+      }
       result.problem =
         what + places + ' — WODBuster refused: ' + (msg || 'no reason given');
       result.message = '❌ ' + result.problem;
+      if (isRetryableRefusal(msg)) result.retry = true;
+      return { result, open: true };
+    }
+
+    switch (state) {
+      case 'Borrar':
+        result.message = 'ℹ️ ' + what + " - You're already booked";
+        break;
+      case 'Cambiar':
+        result.message =
+          '⚠️ ' + what + " - You're already booked for a different time slot";
+        break;
+      case 'Finalizada':
+        result.message = '❌ ' + what + ' - This class has already finished';
+        break;
+      case 'No avisar':
+        result.message = 'ℹ️ ' + what + " - You're already on the waiting list";
+        break;
+      default:
+        result.problem =
+          what +
+          places +
+          ' — unrecognised state "' +
+          match.rawState +
+          '", not booked';
+        result.message = '⚠️ ' + result.problem;
     }
     return { result, open: true };
   }
 
-  switch (state) {
-    case 'Borrar':
-      result.message = 'ℹ️ ' + what + " - You're already booked";
-      break;
-    case 'Cambiar':
-      result.message =
-        '⚠️ ' + what + " - You're already booked for a different time slot";
-      break;
-    case 'Finalizada':
-      result.message = '❌ ' + what + ' - This class has already finished';
-      break;
-    case 'No avisar':
-      result.message = 'ℹ️ ' + what + " - You're already on the waiting list";
-      break;
-    default:
-      result.problem =
-        what +
-        places +
-        ' — unrecognised state "' +
-        match.rawState +
-        '", not booked';
-      result.message = '⚠️ ' + result.problem;
-  }
-  return { result, open: true };
+  // The loop always returns; this keeps TypeScript happy.
+  throw new ApiError('booking retries ended without a result');
 }
 
 export function loadDay(

@@ -241,13 +241,55 @@ describe('readGateState', () => {
     expect(readGateState(json)).toEqual({
       opening: { byWeekday: { tuesday: '22:30' }, last: '22:30', learnedAt: 5 },
       learnAttemptAt: 7,
+      retry: [],
     });
   });
+  it('reads leftover days that still need a booking retry', () => {
+    expect(
+      readGateState(
+        JSON.stringify({
+          bookings: {},
+          retry: ['2026-12-23', 'nope', '2026-12-23'],
+        })
+      ).retry
+    ).toEqual(['2026-12-23']);
+  });
   it('treats a missing, 2.x or broken file as nothing learned', () => {
-    const none = { opening: null, learnAttemptAt: null };
+    const none = { opening: null, learnAttemptAt: null, retry: [] };
     expect(readGateState(null)).toEqual(none);
     expect(readGateState('{"2026-12-16":"booked"}')).toEqual(none);
     expect(readGateState('{oops')).toEqual(none);
     expect(readGateState('{"opening":{"last":"25:00"}}')).toEqual(none);
+  });
+});
+
+describe('decide — recover an unbooked open day', () => {
+  it('lets a later run book a leftover day instead of waiting for the next opening', () => {
+    // 00:38 Madrid on 22 Dec: next opening is 22:30, far outside the window.
+    const r = sched('2026-12-21T23:38:00Z', { retry: ['2026-12-23'] });
+    expect(r).toMatchObject({
+      proceed: true,
+      waitUntil: null,
+      openingAt: null,
+    });
+    expect(r.notes[0]).toMatch(/still unbooked/);
+  });
+  it('still waits for the opening second when nothing is left to recover', () => {
+    const r = sched('2026-12-14T17:00:00Z');
+    expect(r.proceed).toBe(true);
+    expect(r.waitUntil).toBe(Date.parse('2026-12-14T21:30:00Z'));
+  });
+  it('does not log in every two hours when the leftover day is already past', () => {
+    const r = sched('2026-12-22T07:37:00Z', { retry: ['2026-12-21'] });
+    expect(r.proceed).toBe(false);
+    expect(r.notes[0]).toMatch(/too early/);
+  });
+  it('recovers now even inside the approach window, so the missed class is not left until tonight', () => {
+    const r = sched('2026-12-14T17:00:00Z', { retry: ['2026-12-16'] });
+    expect(r).toMatchObject({
+      proceed: true,
+      waitUntil: null,
+      openingAt: null,
+    });
   });
 });

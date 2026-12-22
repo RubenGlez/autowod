@@ -39,6 +39,8 @@ export interface GateInput {
   event: string; // github.event_name
   opening?: LearnedOpening | null;
   learnAttemptAt?: number | null;
+  // Chosen days still unbooked after WODBuster asked to try again.
+  retry?: string[] | null;
 }
 
 export interface GateResult {
@@ -116,11 +118,25 @@ function addDays(date: string, days: number): string {
 
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+function retryDates(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return [
+    ...new Set(
+      value.filter(
+        (d): d is string => typeof d === 'string' && ISO_DATE.test(d)
+      )
+    ),
+  ].sort();
+}
+
 // Reads the learned opening (and the last attempt to learn it) from the
 // state file's JSON. Anything malformed counts as nothing learned.
 export function readGateState(json: string | null): {
   opening: LearnedOpening | null;
   learnAttemptAt: number | null;
+  retry: string[];
 } {
   let raw: Record<string, unknown> = {};
   try {
@@ -130,7 +146,11 @@ export function readGateState(json: string | null): {
   }
   const attempt =
     typeof raw.learnAttemptAt === 'number' ? raw.learnAttemptAt : null;
-  return { opening: parseOpening(raw.opening), learnAttemptAt: attempt };
+  return {
+    opening: parseOpening(raw.opening),
+    learnAttemptAt: attempt,
+    retry: retryDates(raw.retry),
+  };
 }
 
 export function parseOpening(value: unknown): LearnedOpening | null {
@@ -203,6 +223,20 @@ export function decide(input: GateInput): GateResult {
     return { proceed: true, ...none };
   }
 
+  const today = madridParts(input.now).date;
+  const pending = (input.retry ?? []).filter(d => d >= today);
+  // A class that was open but not booked after a try-again refusal: recover
+  // it now. Waiting for the next opening would leave it unbooked all day.
+  // The booking pass still waits for tonight's opening when that is close.
+  if (pending.length > 0) {
+    notes.push(
+      'A class is still unbooked after WODBuster asked to try again (' +
+        pending.join(', ') +
+        ') — booking right away. Later runs stay idle once every chosen open day is booked.'
+    );
+    return { proceed: true, ...none };
+  }
+
   const opening = input.opening;
   if (!opening) {
     const last = input.learnAttemptAt ?? null;
@@ -222,7 +256,6 @@ export function decide(input: GateInput): GateResult {
     return { proceed: true, ...none };
   }
 
-  const today = madridParts(input.now).date;
   const windows = [-1, 0, 1].map(offset => {
     const date = addDays(today, offset);
     const time = openingTimeFor(opening, weekdayOf(date));
@@ -276,10 +309,13 @@ function main() {
   const state = readGateState(
     existsSync(STATE_FILE) ? readFileSync(STATE_FILE, 'utf-8') : null
   );
+  const today = madridParts(new Date()).date;
   const result = decide({
     now: new Date(),
     event: env.EVENT_NAME ?? '',
-    ...state,
+    opening: state.opening,
+    learnAttemptAt: state.learnAttemptAt,
+    retry: state.retry.filter(d => d >= today),
   });
   for (const n of result.notes) console.log(n);
   const secs = (ms: number | null) =>

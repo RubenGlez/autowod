@@ -47,4 +47,7 @@ export interface ReservationResult {
   // Something the user should fix or look at (a class name that isn't on,
   // no class at that time, WODBuster refused…). Shown in the job summary.
   problem?: string;
+  // WODBuster asked to try again (calendar updated, reload the page…). Later
+  // scheduled runs should try this open day again.
+  retry?: boolean;
 }

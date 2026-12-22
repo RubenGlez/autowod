@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  isAlreadyBookedMessage,
+  isRetryableRefusal,
   normalizeTime,
   parseDay,
   pickClass,
@@ -89,5 +91,22 @@ describe('booking API helpers', () => {
     expect(stateToButton('Borrable')).toBe('Borrar');
     expect(stateToButton('Cambiable')).toBe('Cambiar');
     expect(stateToButton('NoTarifa')).toBeNull();
+    expect(stateToButton('NoPuntuable')).toBeNull();
+  });
+
+  it('recognises try-again refusals and already-booked answers', () => {
+    expect(
+      isRetryableRefusal(
+        'Hemos actualizado el calendario. Vuelve a intentarlo. Si alguna opción sigue sin funcionar, recarga la página.'
+      )
+    ).toBe(true);
+    expect(isRetryableRefusal('Please try again')).toBe(true);
+    expect(isRetryableRefusal('No quedan plazas')).toBe(false);
+    expect(isAlreadyBookedMessage('Ya estabas apuntado a esta clase')).toBe(
+      true
+    );
+    expect(isAlreadyBookedMessage('Hemos actualizado el calendario')).toBe(
+      false
+    );
   });
 });
