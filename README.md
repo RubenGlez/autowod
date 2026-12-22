@@ -101,7 +101,9 @@ A manual run books straight away, so it can only book classes that are already o
 | ⚠️ Booked at a different time | You already have a class that day, but at another time |
 | ❌ Class already finished | That class has already taken place |
 | 🔒 Not open yet | Booking for that day hasn't opened yet; a later run will book it |
-| ⚠️ Not booked — see below | No class at that time, or no class with that name: the reason is under **Needs your attention** |
+| ⚠️ Not booked — see below | No class at that time, no class with that name, or WODBuster refused the booking: the reason is under **Needs your attention** |
+
+If WODBuster says the calendar was updated and asks to try again, AutoWOD reloads that day and tries a few more times. If the class is still not booked, the run turns red so you can see it, and a later check-in tries again. You do not need to start a manual run.
 
 You can also check your bookings directly on WODBuster.
 
@@ -164,10 +166,11 @@ If you pause it while a run is already in progress, that run may switch it back 
 - If a setting is wrong, the run is red and **Your settings** says what to fix
 - If 2Captcha runs out of credit, add a little more on [2captcha.com](https://2captcha.com/)
 - If a day is under **Needs your attention**, check the time (and class name) against your gym's timetable
+- If WODBuster asked to try again and the class is still not booked, wait for the next check-in: AutoWOD will try that open day again. The failed run is red on purpose
 - Make sure your copy is up to date (see *Keeping your copy up to date*)
 
 **I see lots of short runs every day. Is something wrong?**
-- No. AutoWOD checks in every couple of hours, and most of those runs stop after a few seconds. Only the run that arrives in the hours before the booking time goes on to book
+- No. AutoWOD checks in every couple of hours, and most of those runs stop after a few seconds. Only the run that arrives in the hours before the booking time goes on to book. If a class was left unbooked because WODBuster asked to try again, the next check-in books that open day, then later runs go back to stopping quickly
 
 **The runs start late. Is that a problem?**
 - No. GitHub often starts scheduled runs hours late, and that's expected. AutoWOD doesn't depend on GitHub being on time: a run arrives in the hours before booking opens, waits, and books at the exact second. If GitHub skips one check, another one covers it; only if GitHub skipped two checks in a row could an evening be missed, which is rare

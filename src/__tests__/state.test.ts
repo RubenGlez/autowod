@@ -124,6 +124,18 @@ describe('alreadyCheckedAfter', () => {
       false
     );
   });
+
+  it('does not skip a queued run when a day still needs a retry', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-22T08:00:00Z'));
+    expect(
+      alreadyCheckedAfter(
+        { bookings: {}, checkedAfter: 100, retry: ['2026-12-23'] },
+        90
+      )
+    ).toBe(false);
+    vi.useRealTimers();
+  });
 });
 
 describe('updateState', () => {
@@ -176,5 +188,24 @@ describe('updateState', () => {
       { date: undefined, result: makeResult('Borrar') },
     ]);
     expect(next.bookings).toEqual({});
+  });
+
+  it('keeps a try-again failure for a later run, and clears it once booked', () => {
+    const failed = updateState(empty(), [
+      {
+        date: '2026-05-21',
+        result: {
+          ...makeResult('Entrenar', false),
+          problem: 'WODBuster refused',
+          retry: true,
+        },
+      },
+    ]);
+    expect(failed.retry).toEqual(['2026-05-21']);
+    const booked = updateState(failed, [
+      { date: '2026-05-21', result: makeResult('Entrenar', true) },
+    ]);
+    expect(booked.bookings['2026-05-21']).toBe('booked');
+    expect(booked.retry).toBeUndefined();
   });
 });

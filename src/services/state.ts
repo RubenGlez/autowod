@@ -20,6 +20,10 @@ export interface StateFile {
   opening?: LearnedOpening;
   // When a run last set out to learn it while nothing was learned yet.
   learnAttemptAt?: number;
+  // Chosen days that were open but not booked because WODBuster asked to
+  // try again. Later scheduled runs recover these without waiting for the
+  // next opening.
+  retry?: string[];
 }
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -31,6 +35,22 @@ function onlyDates(value: unknown): BookingState {
       ([k, v]) => ISO_DATE.test(k) && typeof v === 'string'
     )
   ) as BookingState;
+}
+
+function onlyRetryDates(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return [
+    ...new Set(
+      value.filter(
+        (d): d is string => typeof d === 'string' && ISO_DATE.test(d)
+      )
+    ),
+  ].sort();
+}
+
+function pruneRetryDates(dates: string[] | undefined): string[] {
+  const today = gymToday().toISOString().slice(0, 10);
+  return onlyRetryDates(dates).filter(d => d >= today);
 }
 
 // Reads the state file; 2.x saved just the bookings map, which still loads.
@@ -45,6 +65,8 @@ export function parseState(json: string): StateFile {
       if (opening) state.opening = opening;
       if (typeof raw.learnAttemptAt === 'number')
         state.learnAttemptAt = raw.learnAttemptAt;
+      const retry = onlyRetryDates(raw.retry);
+      if (retry.length > 0) state.retry = retry;
       return state;
     }
     return { bookings: onlyDates(raw) };
@@ -86,12 +108,23 @@ export function coveredDates(state: StateFile): Set<string> {
   );
 }
 
+// Dates still waiting for a later run to book, today or later.
+export function pendingRetryDates(state: StateFile): string[] {
+  return pruneRetryDates(state.retry);
+}
+
+export function hasPendingRetry(state: StateFile): boolean {
+  return pendingRetryDates(state).length > 0;
+}
+
 // True when an earlier run already went through the classes after this
 // opening (epoch ms) — e.g. a second scheduled run queued behind it.
+// A leftover retry means that earlier run did not finish the booking.
 export function alreadyCheckedAfter(
   state: StateFile,
   openingAt: number | null
 ): boolean {
+  if (hasPendingRetry(state)) return false;
   return (
     openingAt !== null &&
     state.checkedAfter !== undefined &&
@@ -118,10 +151,20 @@ export function updateState(
   checkedAt: number = Date.now()
 ): StateFile {
   const bookings = pruneOldDates(current.bookings);
+  const retry = new Set(pruneRetryDates(current.retry));
   for (const { date, result } of dayResults) {
     if (!date) continue;
     const status = terminalStatusFromResult(result);
-    if (status) bookings[date] = status;
+    if (status) {
+      bookings[date] = status;
+      retry.delete(date);
+    } else if (result.retry) {
+      retry.add(date);
+    }
   }
-  return { ...current, bookings, checkedAfter: checkedAt };
+  const next: StateFile = { ...current, bookings, checkedAfter: checkedAt };
+  const pending = [...retry].sort();
+  if (pending.length > 0) next.retry = pending;
+  else delete next.retry;
+  return next;
 }
