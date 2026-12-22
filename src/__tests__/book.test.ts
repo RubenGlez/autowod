@@ -378,6 +378,44 @@ describe('bookDayViaApi — try again after a calendar update', () => {
     expect(result.problem).toMatch(/usable class id/);
     expect(calls.some(c => c.startsWith('Calendario_'))).toBe(false);
   });
+
+  it('treats a waiting-list answer with no verdict as success when the day shows the athlete waiting', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const full = classDay(11, 'Avisable', 16);
+    const waiting = {
+      Data: [
+        {
+          Hora: '18:30:00',
+          Valores: [
+            {
+              TipoEstado: '',
+              BorrableAviso: true,
+              Valor: {
+                Id: 12,
+                Nombre: 'WOD',
+                HoraComienzo: '18:30:00',
+                Plazas: 16,
+                AtletasEntrenando: Array.from({ length: 16 }, () => ({})),
+                EstadoListaEspera: { EnLista: true },
+              },
+            },
+          ],
+        },
+      ],
+    };
+    const { page, calls } = scriptedPage(
+      [full, waiting],
+      [{ Data: waiting.Data, ToDay: Number(day('2026-12-14')) }]
+    );
+    const { result } = await bookDayViaApi(page, ORIGIN, monday, pref('18:30'));
+    expect(result.success).toBe(true);
+    expect(result.message).toMatch(/waiting list/);
+    expect(result.problem).toBeUndefined();
+    expect(calls.filter(c => c.startsWith('Calendario_Avisar'))).toHaveLength(
+      1
+    );
+    expect(calls.filter(c => c.startsWith('LoadClass'))).toHaveLength(2);
+  });
 });
 
 describe('findNextOpening', () => {

@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  actionVerdict,
+  describeActionAnswer,
   isAlreadyBookedMessage,
   isRetryableRefusal,
+  isWaitlisted,
   normalizeTime,
   parseClassId,
   parseDay,
@@ -143,5 +146,70 @@ describe('booking API helpers', () => {
     expect(parseClassId(opaque)).toBe(opaque);
     expect(parseClassId(undefined)).toBe('');
     expect(parseClassId(0)).toBe('');
+  });
+
+  it('reads a waitlist answer that has no EsCorrecto verdict', () => {
+    expect(actionVerdict({ Res: { EsCorrecto: true } })).toEqual({
+      ok: true,
+      msg: '',
+    });
+    expect(
+      actionVerdict({
+        Data: [],
+        ToDay: 1,
+      } as { Data: []; ToDay: number })
+    ).toEqual({ ok: null, msg: '' });
+    expect(
+      describeActionAnswer({
+        Data: [
+          { Valores: [{ Valor: { AtletasEntrenando: [{ Nombre: 'Ada' }] } }] },
+        ],
+        Title: 'día',
+      })
+    ).toBe('keys=Data,Title Data=1');
+    expect(
+      describeActionAnswer({
+        Data: [
+          { Valores: [{ Valor: { AtletasEntrenando: [{ Nombre: 'Ada' }] } }] },
+        ],
+      })
+    ).not.toMatch(/Ada/);
+  });
+
+  it('recognises a class this athlete is already waiting for', () => {
+    expect(isWaitlisted({ TipoEstado: 'Avisado' })).toBe(true);
+    expect(
+      isWaitlisted({
+        TipoEstado: '',
+        BorrableAviso: true,
+        Valor: { Nombre: 'WOD' },
+      })
+    ).toBe(true);
+    expect(
+      isWaitlisted({
+        TipoEstado: 'Avisable',
+        Valor: { EstadoListaEspera: { EnLista: true } },
+      })
+    ).toBe(true);
+    expect(isWaitlisted({ TipoEstado: 'Avisable' })).toBe(false);
+    const parsed = parseDay({
+      Data: [
+        {
+          Hora: '18:30:00',
+          Valores: [
+            {
+              TipoEstado: '',
+              BorrableAviso: true,
+              Valor: {
+                Id: 'r1_wait',
+                Nombre: 'WOD',
+                HoraComienzo: '18:30:00',
+              },
+            },
+          ],
+        },
+      ],
+    });
+    expect(parsed[0].waiting).toBe(true);
   });
 });

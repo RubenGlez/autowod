@@ -45,6 +45,9 @@ export class ApiError extends Error {
 
 interface WireValor {
   TipoEstado?: string;
+  // Set when this athlete is on the waiting list. Some boxes then leave
+  // TipoEstado empty instead of sending Avisado / NoAvisable.
+  BorrableAviso?: boolean;
   Valor?: {
     // Numeric until mid-December 2026; some boxes now send an opaque
     // token that changes on every LoadClass. Keep it verbatim.
@@ -53,6 +56,7 @@ interface WireValor {
     HoraComienzo?: string;
     Plazas?: number;
     AtletasEntrenando?: unknown[];
+    EstadoListaEspera?: { EnLista?: boolean };
   };
 }
 
@@ -66,10 +70,19 @@ export interface WireDay {
 }
 
 interface WireAction {
-  Res?: { EsCorrecto?: boolean; ErrorMsg?: string; Error?: string };
+  Res?: {
+    EsCorrecto?: boolean;
+    ErrorMsg?: string;
+    Error?: string;
+    Mensaje?: string;
+    Message?: string;
+  };
   EsCorrecto?: boolean;
   ErrorMsg?: string;
   Error?: string;
+  Mensaje?: string;
+  Message?: string;
+  Data?: WireDay['Data'];
 }
 
 export interface ApiClass {
@@ -77,6 +90,7 @@ export interface ApiClass {
   name: string;
   start: string; // HH:MM
   rawState: string;
+  waiting: boolean;
   capacity: number | null;
   booked: number | null;
 }
@@ -120,11 +134,13 @@ export function parseDay(day: WireDay): ApiClass[] {
       : Object.values(block.Valores ?? {});
     for (const v of valores) {
       const valor = v?.Valor ?? {};
+      const rawState = (v?.TipoEstado ?? '').trim();
       classes.push({
         id: parseClassId(valor.Id),
         name: (valor.Nombre ?? '').trim(),
         start: normalizeTime(valor.HoraComienzo) || normalizeTime(block.Hora),
-        rawState: (v?.TipoEstado ?? '').trim(),
+        rawState,
+        waiting: isWaitlisted(v),
         capacity: typeof valor.Plazas === 'number' ? valor.Plazas : null,
         booked: Array.isArray(valor.AtletasEntrenando)
           ? valor.AtletasEntrenando.length
@@ -174,6 +190,72 @@ export function isRetryableRefusal(msg: string): boolean {
   return /vuelve a intentarlo|try again|actualizado el calendario|calendar (has been |was )?updated|recarga la p[aá]gina|reload the page/i.test(
     msg
   );
+}
+
+export function isWaitlisted(entry: WireValor | undefined): boolean {
+  if (!entry) return false;
+  const state = (entry.TipoEstado ?? '').trim().toLowerCase();
+  if (
+    state === 'avisado' ||
+    state === 'noavisable' ||
+    state === 'desavisable'
+  ) {
+    return true;
+  }
+  if (entry.Valor?.EstadoListaEspera?.EnLista === true) return true;
+  return entry.BorrableAviso === true && state === '';
+}
+
+function textField(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+// Booking answers usually carry Res.EsCorrecto. The waiting-list handler
+// can answer with the refreshed day and no verdict at all.
+export function actionVerdict(answer: WireAction): {
+  ok: boolean | null;
+  msg: string;
+} {
+  const res = answer.Res ?? answer;
+  const msg =
+    textField(res.ErrorMsg) ||
+    textField(res.Error) ||
+    textField(res.Mensaje) ||
+    textField(res.Message) ||
+    textField(answer.ErrorMsg) ||
+    textField(answer.Error) ||
+    textField(answer.Mensaje) ||
+    textField(answer.Message);
+  if (typeof res.EsCorrecto === 'boolean') return { ok: res.EsCorrecto, msg };
+  if (typeof answer.EsCorrecto === 'boolean') {
+    return { ok: answer.EsCorrecto, msg };
+  }
+  return { ok: null, msg };
+}
+
+// Safe summary of a handler answer: keys and verdict fields only. Athlete
+// lists, cookies and class tokens stay out of the public run log.
+export function describeActionAnswer(answer: unknown): string {
+  if (!answer || typeof answer !== 'object') return 'non-object';
+  const body = answer as Record<string, unknown>;
+  const parts = ['keys=' + Object.keys(body).sort().join(',')];
+  const res =
+    body.Res && typeof body.Res === 'object'
+      ? (body.Res as Record<string, unknown>)
+      : null;
+  if (res) {
+    parts.push('Res.keys=' + Object.keys(res).sort().join(','));
+    if ('EsCorrecto' in res)
+      parts.push('Res.EsCorrecto=' + String(res.EsCorrecto));
+    for (const field of ['ErrorMsg', 'Error', 'Mensaje', 'Message']) {
+      const text = textField(res[field]);
+      if (text) parts.push('Res.' + field + '=' + text);
+    }
+  } else if ('EsCorrecto' in body) {
+    parts.push('EsCorrecto=' + String(body.EsCorrecto));
+  }
+  if (Array.isArray(body.Data)) parts.push('Data=' + body.Data.length);
+  return parts.join(' ');
 }
 
 // Lower-case, no accents, single spaces: "Endurance " ~ "endurance".
@@ -400,7 +482,7 @@ export async function bookDayViaApi(
     }
     lastId = match.id;
 
-    let state = stateToButton(match.rawState);
+    let state = match.waiting ? 'No avisar' : stateToButton(match.rawState);
     const what = label + ' ' + match.start + ' ' + match.name;
     const places =
       match.capacity !== null && match.booked !== null
@@ -459,9 +541,9 @@ export async function bookDayViaApi(
           ticks +
           '&connectionId='
       );
-      const res = answer.Res ?? answer;
-      const msg = (res.ErrorMsg || res.Error || '').trim();
-      if (res.EsCorrecto) {
+      const verdict = actionVerdict(answer);
+      const msg = verdict.msg;
+      if (verdict.ok === true) {
         result.success = true;
         result.message =
           state === 'Entrenar'
@@ -489,6 +571,57 @@ export async function bookDayViaApi(
         );
         continue;
       }
+      // Calendario_Avisar can answer with the refreshed day and no
+      // EsCorrecto. Confirm the result from the class state instead of
+      // treating a missing verdict as a refusal.
+      if (verdict.ok === null && !msg) {
+        console.log(
+          'ℹ️ ' +
+            handler +
+            ' answered without a verdict (' +
+            describeActionAnswer(answer) +
+            ') — checking that day again.'
+        );
+        const refreshed = parseDay(await loadDay(page, origin, day));
+        const again = pickClass(refreshed, time, className).match;
+        if (again && stateToButton(again.rawState) === 'Borrar') {
+          result.state = 'Borrar';
+          result.success = state === 'Entrenar';
+          result.message =
+            state === 'Entrenar'
+              ? '✅ ' + what + ' - Successfully booked! 💪'
+              : 'ℹ️ ' + what + " - You're already booked";
+          return { result, open: true };
+        }
+        if (
+          again?.waiting ||
+          stateToButton(again?.rawState ?? '') === 'No avisar'
+        ) {
+          result.state = state === 'Avisar' ? 'Avisar' : 'No avisar';
+          result.success = state === 'Avisar';
+          result.message =
+            state === 'Avisar'
+              ? '⏳ ' + what + ' - Added to waiting list. Fingers crossed! 🤞'
+              : 'ℹ️ ' + what + " - You're already on the waiting list";
+          return { result, open: true };
+        }
+        result.problem =
+          what +
+          places +
+          ' — WODBuster answered without a verdict (' +
+          describeActionAnswer(answer) +
+          ')' +
+          (again
+            ? '; class is now ' +
+              (again.rawState || 'empty') +
+              (again.waiting ? ', waiting' : '')
+            : '; class not found after reload');
+        result.message = '❌ ' + result.problem;
+        return { result, open: true };
+      }
+      console.log(
+        'ℹ️ ' + handler + ' refusal (' + describeActionAnswer(answer) + ')'
+      );
       result.problem =
         what + places + ' — WODBuster refused: ' + (msg || 'no reason given');
       result.message = '❌ ' + result.problem;
