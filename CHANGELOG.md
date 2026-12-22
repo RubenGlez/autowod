@@ -19,6 +19,7 @@ AutoWOD 4 needs your WODBuster login (`EMAIL`, `PASSWORD`), a 2Captcha API key (
 - If WODBuster refuses a booking with a message asking to try again (for example because the calendar was updated), AutoWOD reloads that day's classes and retries a few times, using the new class id if it changed. An "already booked" answer counts as booked.
 - A later scheduled run can still book a chosen class that was left open after such a refusal, instead of waiting until the next day's opening. Runs stay idle when there is nothing left to book, and still wait to book on the opening second.
 - A run that still has a booking problem ends red, so a missed class is visible. A class that has already started and comes back as `NoPuntuable` is treated as finished, not as a problem.
+- Class ids from WODBuster are kept as sent. Some boxes now return an opaque token instead of a number; treating that token as a number produced `NaN`, and the booking or waiting-list request went out with `id=NaN`. AutoWOD no longer sends a request without a usable class id.
 
 ## [3.0.0] - Unreleased
 

@@ -174,7 +174,10 @@ function scriptedPage(loads: unknown[], books: unknown[]) {
     evaluate: async (_fn: unknown, url: string) => {
       const path = url.replace(ORIGIN + '/athlete/handlers/', '');
       calls.push(path);
-      if (path.startsWith('Calendario_Inscribir')) {
+      if (
+        path.startsWith('Calendario_Inscribir') ||
+        path.startsWith('Calendario_Avisar')
+      ) {
         const body = books[Math.min(bookAt, books.length - 1)];
         bookAt++;
         return json(body);
@@ -291,6 +294,88 @@ describe('bookDayViaApi — try again after a calendar update', () => {
     expect(result.state).toBe('Finalizada');
     expect(result.problem).toBeUndefined();
     expect(result.message).toMatch(/already finished/);
+    expect(calls.some(c => c.startsWith('Calendario_'))).toBe(false);
+  });
+
+  it('sends the opaque class id from LoadClass, never NaN', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const first =
+      'r1_kj2_kMP1yQAsyE4' + 'A1b2C3d4E5f6G7h8I9j0'.repeat(4) + 'aaa_-01';
+    const second =
+      'r1_kj2_kMP1yQAsyE4' + 'A1b2C3d4E5f6G7h8I9j0'.repeat(4) + 'bbb_-02';
+    const opaqueDay = (id: string, state: string) => ({
+      Data: [
+        {
+          Hora: '18:30:00',
+          Valores: [
+            {
+              TipoEstado: state,
+              Valor: {
+                Id: id,
+                Nombre: 'WOD',
+                HoraComienzo: '18:30:00',
+                Plazas: 16,
+                AtletasEntrenando: Array.from({ length: 16 }, () => ({})),
+              },
+            },
+          ],
+        },
+      ],
+    });
+    const { page, calls } = scriptedPage(
+      [opaqueDay(first, 'Avisable'), opaqueDay(second, 'Avisable')],
+      [
+        { Res: { EsCorrecto: false, ErrorMsg: CALENDAR_UPDATED } },
+        { Res: { EsCorrecto: true } },
+      ]
+    );
+    const { result } = await bookDayViaApi(page, ORIGIN, monday, pref('18:30'));
+    expect(result.success).toBe(true);
+    expect(calls.some(c => c.includes('id=NaN'))).toBe(false);
+    expect(calls).toContain(
+      'Calendario_Avisar.ashx?id=' +
+        encodeURIComponent(first) +
+        '&ticks=' +
+        day('2026-12-14') +
+        '&connectionId='
+    );
+    expect(calls).toContain(
+      'Calendario_Avisar.ashx?id=' +
+        encodeURIComponent(second) +
+        '&ticks=' +
+        day('2026-12-14') +
+        '&connectionId='
+    );
+  });
+
+  it('does not send a booking or waiting-list request without a usable class id', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const { page, calls } = scriptedPage(
+      [
+        {
+          Data: [
+            {
+              Hora: '18:30:00',
+              Valores: [
+                {
+                  TipoEstado: 'Inscribible',
+                  Valor: {
+                    Nombre: 'WOD',
+                    HoraComienzo: '18:30:00',
+                    Plazas: 16,
+                    AtletasEntrenando: [],
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+      [{ Res: { EsCorrecto: true } }]
+    );
+    const { result } = await bookDayViaApi(page, ORIGIN, monday, pref('18:30'));
+    expect(result.success).toBe(false);
+    expect(result.problem).toMatch(/usable class id/);
     expect(calls.some(c => c.startsWith('Calendario_'))).toBe(false);
   });
 });

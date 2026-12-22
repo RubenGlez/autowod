@@ -46,7 +46,9 @@ export class ApiError extends Error {
 interface WireValor {
   TipoEstado?: string;
   Valor?: {
-    Id?: number;
+    // Numeric until mid-December 2026; some boxes now send an opaque
+    // token that changes on every LoadClass. Keep it verbatim.
+    Id?: number | string;
     Nombre?: string;
     HoraComienzo?: string;
     Plazas?: number;
@@ -71,12 +73,37 @@ interface WireAction {
 }
 
 export interface ApiClass {
-  id: number;
+  id: string;
   name: string;
   start: string; // HH:MM
   rawState: string;
   capacity: number | null;
   booked: number | null;
+}
+
+// Valor.Id as WODBuster sent it: a positive integer, or an opaque token.
+// Number("r1_…") is NaN, which must never be put on a booking URL.
+export function parseClassId(value: unknown): string {
+  if (typeof value === 'number' && Number.isInteger(value) && value > 0) {
+    return String(value);
+  }
+  if (typeof value === 'string') {
+    const id = value.trim();
+    if (
+      id &&
+      id !== '0' &&
+      id !== 'NaN' &&
+      id !== 'undefined' &&
+      id !== 'null'
+    ) {
+      return id;
+    }
+  }
+  return '';
+}
+
+export function isValidClassId(id: string): boolean {
+  return parseClassId(id) === id && id.length > 0;
 }
 
 // "9:00", "09:00:00" -> "09:00"
@@ -94,7 +121,7 @@ export function parseDay(day: WireDay): ApiClass[] {
     for (const v of valores) {
       const valor = v?.Valor ?? {};
       classes.push({
-        id: Number(valor.Id),
+        id: parseClassId(valor.Id),
         name: (valor.Nombre ?? '').trim(),
         start: normalizeTime(valor.HoraComienzo) || normalizeTime(block.Hora),
         rawState: (v?.TipoEstado ?? '').trim(),
@@ -292,7 +319,7 @@ export async function bookDayViaApi(
 
   const ticks = Math.floor(day.getTime() / 1000);
   let schedule = prefetched ?? (await loadDay(page, origin, day));
-  let lastId: number | null = null;
+  let lastId: string | null = null;
 
   for (let attempt = 0; attempt <= BOOKING_RETRIES; attempt++) {
     if (attempt > 0) {
@@ -399,6 +426,14 @@ export async function bookDayViaApi(
     };
 
     if (state === 'Entrenar' || state === 'Avisar') {
+      if (!isValidClassId(match.id)) {
+        result.problem =
+          what +
+          places +
+          ' — WODBuster did not give a usable class id, so nothing was sent';
+        result.message = '❌ ' + result.problem;
+        return { result, open: true };
+      }
       const handler =
         state === 'Entrenar'
           ? 'Calendario_Inscribir.ashx'
@@ -412,10 +447,17 @@ export async function bookDayViaApi(
           ' request at ' +
           madridClock(Date.now())
       );
+      // Booking and waiting list both take the class id from the latest
+      // LoadClass read. Opaque tokens can change between reads.
       const answer = await callHandler<WireAction>(
         page,
         origin,
-        handler + '?id=' + match.id + '&ticks=' + ticks + '&connectionId='
+        handler +
+          '?id=' +
+          encodeURIComponent(match.id) +
+          '&ticks=' +
+          ticks +
+          '&connectionId='
       );
       const res = answer.Res ?? answer;
       const msg = (res.ErrorMsg || res.Error || '').trim();
